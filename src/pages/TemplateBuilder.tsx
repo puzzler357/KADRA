@@ -1,14 +1,15 @@
 import { useRef, useState } from 'react';
 import type { FocusEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Save, Plus, Type, Table as TableIcon, FileSignature, LayoutTemplate, Printer, Trash2, GripVertical, ChevronUp, ChevronDown, X, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, Save, Plus, Type, Table as TableIcon, FileSignature, LayoutTemplate, Printer, Trash2, GripVertical, ChevronUp, ChevronDown, X, AlertTriangle, IdCard } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import type { DropResult } from '@hello-pangea/dnd';
 import { useDatabaseStore } from '../store/useDatabaseStore';
 import { useNotify } from '../components/Toasts';
 import { BUILTIN_VARIABLES } from '../lib/templateVars';
-import { MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, defaultTable, parseTable, serializeTable } from '../lib/templateBlocks';
+import { MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, defaultTable, parseT2Settings, parseTable, serializeTable } from '../lib/templateBlocks';
+import { CARD_VARIABLES, LIST_VARIABLES, LOOP_VARIABLES } from '../lib/t2Data';
 import type { BlockType, TableBlockData, TemplateBlock } from '../lib/templateBlocks';
 import { templateError } from '../lib/validation';
 import { PrintPortal, TemplateDocument, useTemplateValues } from '../components/TemplateDocument';
@@ -107,7 +108,7 @@ export default function TemplateBuilder() {
     // Идентификатор выводится из уже существующих: случайное число здесь
     // ничего не давало, кроме нечистого вызова в теле компонента.
     const nextId = String(state.blocks.reduce((max, b) => Math.max(max, Number(b.id) || 0), 0) + 1);
-    const content = type === 'table' ? serializeTable(defaultTable(t)) : '';
+    const content = type === 'table' ? serializeTable(defaultTable(t)) : type === 't2' ? JSON.stringify({ rotation: 90 }) : '';
     setBlocks([...state.blocks, { id: nextId, type, content }]);
   };
 
@@ -204,7 +205,25 @@ export default function TemplateBuilder() {
     );
   }
 
-  const blockLabel = (type: string) => (type === 'table' ? t('builder.table') : type === 'signature' ? t('builder.signatures') : t('builder.text'));
+  const blockLabel = (type: string) => (
+    type === 'table' ? t('builder.table')
+      : type === 'signature' ? t('builder.signatures')
+        : type === 't2' ? t('builder.t2Block')
+          : t('builder.text'));
+  const hasT2 = state.blocks.some(b => b.type === 't2');
+
+  // Переменные для вставки — группами: без групп список из семидесяти
+  // строк не прочитать.
+  const variableGroups: { key: string; names: string[]; hint?: string }[] = [
+    { key: 'main', names: [...BUILTIN_VARIABLES] },
+    { key: 'card', names: [...CARD_VARIABLES] },
+    { key: 'lists', names: [...LIST_VARIABLES] },
+    {
+      key: 'loops',
+      names: Object.entries(LOOP_VARIABLES).flatMap(([group, fields]) => fields.map(field => `${group}.${field}`)),
+      hint: t('builder.loopHint', { example: '{{family.fullName}}' }),
+    },
+  ];
 
   return (
     <div className="space-y-6">
@@ -380,6 +399,25 @@ export default function TemplateBuilder() {
                               );
                             })()}
 
+                            {block.type === 't2' && (
+                              <div className="space-y-3 text-sm">
+                                <p className="text-muted">{t('builder.t2Hint')}</p>
+                                <div>
+                                  <label htmlFor={`t2-rotation-${block.id}`} className="block font-medium mb-1 text-secondary">{t('builder.t2Rotation')}</label>
+                                  <select
+                                    id={`t2-rotation-${block.id}`}
+                                    value={parseT2Settings(block.content).rotation}
+                                    onChange={(e) => setContent(block.id, JSON.stringify({ rotation: Number(e.target.value) }))}
+                                    className={`${fieldClass} max-w-xs`}
+                                  >
+                                    <option value={90}>{t('builder.rotation.cw')}</option>
+                                    <option value={-90}>{t('builder.rotation.ccw')}</option>
+                                  </select>
+                                  <p className="text-xs text-muted mt-1">{t('builder.t2RotationHint')}</p>
+                                </div>
+                              </div>
+                            )}
+
                             {block.type === 'signature' && (
                               <div className="border border-dashed border-[var(--border-color)] rounded-xl p-6 flex justify-between items-end text-muted mt-2">
                                 <div className="border-t border-strong w-1/3 pt-2 text-center text-sm">{t('builder.employeeSignature')}</div>
@@ -416,12 +454,13 @@ export default function TemplateBuilder() {
               {t('builder.blocks')}
             </h3>
             <div className="space-y-2">
-              {([['text', Type, t('builder.text')], ['table', TableIcon, t('builder.table')], ['signature', FileSignature, t('builder.signatures')]] as const).map(([type, Icon, label]) => (
+              {([['text', Type, t('builder.text')], ['table', TableIcon, t('builder.table')], ['signature', FileSignature, t('builder.signatures')], ['t2', IdCard, t('builder.t2Block')]] as const).map(([type, Icon, label]) => (
                 <button
                   key={type}
                   type="button"
+                  disabled={type === 't2' && hasT2}
                   onClick={() => addBlock(type)}
-                  className="w-full flex items-center gap-3 p-3 rounded-xl border border-[var(--border-color)] hover:border-accent-500 hover:text-accent-700 dark:hover:text-accent-300 text-secondary transition-colors text-left text-sm font-medium"
+                  className="w-full flex items-center gap-3 p-3 rounded-xl border border-[var(--border-color)] hover:border-accent-500 hover:text-accent-700 dark:hover:text-accent-300 text-secondary transition-colors text-left text-sm font-medium disabled:opacity-40 disabled:pointer-events-none"
                 >
                   <Icon className="w-4 h-4" /> {label}
                 </button>
@@ -433,8 +472,12 @@ export default function TemplateBuilder() {
           <div className="bg-[var(--sidebar-bg)] border border-[var(--border-color)] rounded-2xl p-5 shadow-sm">
             <h3 className="font-semibold mb-1 text-sm text-muted uppercase tracking-wider">{t('templates.variables')}</h3>
             <p className="text-xs text-muted mb-3">{t('builder.insertHint')}</p>
-            <div className="space-y-1">
-              {BUILTIN_VARIABLES.map(name => {
+            <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-1">
+              {variableGroups.map(group => (
+              <div key={group.key} className="space-y-1">
+              <h4 className="text-xs font-semibold text-secondary">{t(`builder.varGroups.${group.key}`)}</h4>
+              {group.hint && <p className="text-xs text-muted">{group.hint}</p>}
+              {group.names.map(name => {
                 const variable = `{{${name}}}`;
                 return (
                   <button
@@ -451,6 +494,8 @@ export default function TemplateBuilder() {
                   </button>
                 );
               })}
+              </div>
+              ))}
             </div>
             <p className="text-xs text-muted mt-3">{t('builder.customVarsHint', { example: `{{${t('builder.customVarExample')}}}` })}</p>
           </div>

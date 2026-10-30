@@ -263,9 +263,16 @@
     pointer-events: none;
   }
 
-  /* Область печати документа (PrintPortal): на экране не видна. */
+  /* Область печати документа (PrintPortal): на экране не видна, но
+     раскладывается — бланк Т-2 подгоняет шрифт длинных значений по
+     измеренной ширине, а у display: none ширины нет. Размеры бланка в мм,
+     поэтому подогнанное за экраном совпадает с напечатанным. */
   .print-portal {
-    display: none;
+    position: fixed;
+    left: -10000px;
+    top: 0;
+    visibility: hidden;
+    pointer-events: none;
   }
 
   @media print {
@@ -277,6 +284,8 @@
     }
     body.has-print-portal > .print-portal {
       display: block !important;
+      position: static;
+      visibility: visible;
     }
     /* Поля листа не закрашиваются фоном тёмной темы, даже если в диалоге
        печати включена «Печать фона». */

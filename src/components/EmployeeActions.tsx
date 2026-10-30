@@ -5,6 +5,7 @@ import { useDatabaseStore, Employee, EmployeeCardPayload, Template } from '../st
 import EmployeeForm from './EmployeeForm';
 import EmployeeHistory from './EmployeeHistory';
 import { PrintPortal, TemplateDocument, useTemplateValues } from './TemplateDocument';
+import { isT2Template, templateDisplayName } from '../lib/templateBlocks';
 import { clickable } from '../lib/a11y';
 import { useNotify } from './Toasts';
 
@@ -122,7 +123,8 @@ function DocModal({ employee, templates, onClose }: { employee: Employee, templa
   const template = templates.find(item => item.id === selectedTemplateId);
   // Подстановка та же, что в «Генерации документов»: оклад, дата приёма в
   // формате из настроек, организация, таблицы и подписи.
-  const { values } = useTemplateValues(employee);
+  const { values, collections } = useTemplateValues(employee);
+  const t2 = isT2Template(template);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="doc-modal-title">
@@ -144,13 +146,16 @@ function DocModal({ employee, templates, onClose }: { employee: Employee, templa
           >
             {templates.length === 0 && <option value="" disabled>{t('employees.doc.noTemplates')}</option>}
             {templates.map(item => (
-              <option key={item.id} value={item.id}>{item.name}</option>
+              <option key={item.id} value={item.id}>{templateDisplayName(item, t)}</option>
             ))}
           </select>
 
           {template && (
-            <div className="border border-[var(--border-color)] rounded-xl overflow-hidden">
-              <TemplateDocument template={template} values={values} className="p-8 font-serif" />
+            <div className={`border border-[var(--border-color)] rounded-xl overflow-hidden ${t2 ? 'bg-surface-2 p-3' : ''}`}>
+              {/* Бланк Т-2 — лист A4 в натуральную величину; в окне он уменьшен. */}
+              <div style={t2 ? { zoom: 0.72 } : undefined}>
+                <TemplateDocument template={template} values={values} collections={collections} employee={employee} t2={{ preview: true }} className="p-8 font-serif" />
+              </div>
             </div>
           )}
         </div>
@@ -171,7 +176,7 @@ function DocModal({ employee, templates, onClose }: { employee: Employee, templa
       </div>
       {template && (
         <PrintPortal>
-          <TemplateDocument template={template} values={values} className="font-serif" />
+          <TemplateDocument template={template} values={values} collections={collections} employee={employee} className="font-serif" />
         </PrintPortal>
       )}
     </div>

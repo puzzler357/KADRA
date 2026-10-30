@@ -5,9 +5,12 @@ import { useDatabaseStore } from '../store/useDatabaseStore';
 import { useAppStore } from '../store/useAppStore';
 import { generateDocx } from '../lib/docx';
 import { localDateISO, useDates } from '../lib/dates';
-import { documentParagraphs, safeFileName, templateVariables } from '../lib/templateBlocks';
+import { documentParagraphs, isT2Template, safeFileName, templateDisplayName, templateVariables } from '../lib/templateBlocks';
+import { DOC_LANGS } from '../lib/t2Data';
+import type { DocLang } from '../lib/t2Data';
 import { useNotify } from '../components/Toasts';
-import { PrintPortal, TemplateDocument, useTemplateValues } from '../components/TemplateDocument';
+import { PrintPortal, TemplateDocument, defaultDocLang, useTemplateValues } from '../components/TemplateDocument';
+import type { T2PrintMode } from '../components/T2Card';
 
 export default function DocumentGenerator() {
   const { t } = useTranslation();
@@ -18,10 +21,18 @@ export default function DocumentGenerator() {
   const [selectedTemplate, setSelectedTemplate] = useState('');
   const [selectedEmployee, setSelectedEmployee] = useState('');
   const [variables, setVariables] = useState<Record<string, string>>({});
+  // Язык документа не обязан совпадать с языком интерфейса: справку на
+  // туркменском печатают и из русского интерфейса.
+  const [docLang, setDocLang] = useState<DocLang>(defaultDocLang);
+  const [printMode, setPrintMode] = useState<T2PrintMode>('both');
+  const [blank, setBlank] = useState(false);
 
   const template = templates.find(item => item.id === selectedTemplate);
   const employee = employees.find(e => e.id === selectedEmployee);
-  const { values, auto } = useTemplateValues(employee, variables);
+  const t2 = isT2Template(template);
+  const { values, auto, collections } = useTemplateValues(employee, variables, docLang);
+  const t2Options = { lang: docLang, mode: printMode, blank };
+  const t2Ready = !t2 || blank || Boolean(employee);
   const sortedEmployees = useMemo(
     () => employees.slice().sort((a, b) => a.fullName.localeCompare(b.fullName, 'ru')),
     [employees],
@@ -29,7 +40,9 @@ export default function DocumentGenerator() {
 
   // Переменные шаблона — из текста и из ячеек таблиц, в каноническом виде:
   // {{ФИО}} и {{fullName}} — одно поле.
-  const templateVars = template ? templateVariables(template, t) : [];
+  // Поля коллекций ({{family.fullName}}) заполняются строками таблицы, а не
+  // вручную — в списке для ввода им не место.
+  const templateVars = template && !t2 ? templateVariables(template, t).filter(name => !name.includes('.')) : [];
   const fileName = template
     ? `${safeFileName(employee ? `${template.name} — ${employee.fullName}` : template.name)}.docx`
     : '';
@@ -41,7 +54,7 @@ export default function DocumentGenerator() {
         orgName: values.orgName ?? '',
         title: template.name,
         date: dates.date(localDateISO()),
-        paragraphs: documentParagraphs(template, values, t),
+        paragraphs: documentParagraphs(template, values, t, collections),
       }, fileName);
       notify.success(t('docgen.docxSaved', { file: fileName }));
     } catch {
@@ -60,7 +73,8 @@ export default function DocumentGenerator() {
         <div className="flex items-center gap-3">
           <button
             onClick={handleDownloadDocx}
-            disabled={!template}
+            disabled={!template || t2}
+            title={t2 ? t('docgen.docxT2') : undefined}
             className="bg-surface-3 border border-line hover:bg-surface-hover disabled:opacity-50 text-secondary px-4 py-2 rounded-xl flex items-center gap-2 text-sm font-medium transition-colors"
           >
             <Download className="w-4 h-4" />
@@ -68,7 +82,7 @@ export default function DocumentGenerator() {
           </button>
           <button
             onClick={() => window.print()}
-            disabled={!template}
+            disabled={!template || !t2Ready}
             className="bg-accent-600 hover:bg-accent-700 disabled:opacity-50 text-white px-4 py-2 rounded-xl flex items-center gap-2 text-sm font-medium transition-colors"
           >
             <Printer className="w-4 h-4" />
@@ -93,7 +107,7 @@ export default function DocumentGenerator() {
                 >
                   <option value="">{t('docgen.chooseTemplate')}</option>
                   {templates.map(item => (
-                    <option key={item.id} value={item.id}>{item.name}</option>
+                    <option key={item.id} value={item.id}>{templateDisplayName(item, t)}</option>
                   ))}
                 </select>
               </div>
@@ -114,10 +128,46 @@ export default function DocumentGenerator() {
                   ))}
                 </select>
               </div>
+
+              <div>
+                <label htmlFor="docgen-lang" className="block text-sm font-medium text-muted mb-1">{t('docgen.docLanguage')}</label>
+                <select
+                  id="docgen-lang"
+                  className="w-full bg-app border border-line rounded-xl px-3 py-2 text-sm text-primary focus:outline-none focus:border-accent-500"
+                  value={docLang}
+                  onChange={e => setDocLang(e.target.value as DocLang)}
+                >
+                  {DOC_LANGS.map(lang => <option key={lang} value={lang}>{t(`docgen.languages.${lang}`)}</option>)}
+                </select>
+              </div>
+
+              {t2 && (
+                <>
+                  <div>
+                    <label htmlFor="docgen-mode" className="block text-sm font-medium text-muted mb-1">{t('docgen.printMode')}</label>
+                    <select
+                      id="docgen-mode"
+                      className="w-full bg-app border border-line rounded-xl px-3 py-2 text-sm text-primary focus:outline-none focus:border-accent-500"
+                      value={printMode}
+                      onChange={e => setPrintMode(e.target.value as T2PrintMode)}
+                    >
+                      {(['both', 'front', 'back'] as const).map(mode => <option key={mode} value={mode}>{t(`docgen.printModes.${mode}`)}</option>)}
+                    </select>
+                    <p className="text-xs text-muted mt-1">
+                      {printMode === 'both' ? t('docgen.printDuplexHint') : t('docgen.printBackHint')}
+                    </p>
+                  </div>
+                  <label className="flex items-start gap-2 text-sm text-secondary">
+                    <input type="checkbox" checked={blank} onChange={e => setBlank(e.target.checked)} className="mt-0.5 rounded" />
+                    {t('docgen.blankForm')}
+                  </label>
+                  {!t2Ready && <p className="text-xs text-amber-700 dark:text-amber-400">{t('docgen.t2NeedsEmployee')}</p>}
+                </>
+              )}
             </div>
           </div>
 
-          {template && (
+          {template && !t2 && (
             <div className="bg-surface border border-line rounded-2xl p-6">
               <h3 className="font-medium text-primary mb-1">{t('templates.variables')}</h3>
               <p className="text-xs text-muted mb-4">{t('docgen.fillFields')}</p>
@@ -149,10 +199,19 @@ export default function DocumentGenerator() {
         <div className="lg:col-span-2">
           {template ? (
             <>
-              <TemplateDocument template={template} values={values} className="p-12 min-h-[842px] shadow-lg rounded-sm no-print" />
-              <PrintPortal>
-                <TemplateDocument template={template} values={values} className="p-0" />
-              </PrintPortal>
+              {/* Бланк Т-2 — лист A4 в натуральную величину; в колонке он уменьшен. */}
+              <div className={t2 ? 'overflow-x-auto bg-surface-2 rounded-2xl p-4 no-print' : 'no-print'} style={t2 ? { zoom: 0.85 } : undefined}>
+                <TemplateDocument
+                  template={template} values={values} collections={collections} employee={employee}
+                  t2={{ ...t2Options, preview: true }}
+                  className="p-12 min-h-[842px] shadow-lg rounded-sm"
+                />
+              </div>
+              {t2Ready && (
+                <PrintPortal>
+                  <TemplateDocument template={template} values={values} collections={collections} employee={employee} t2={t2Options} className="p-0" />
+                </PrintPortal>
+              )}
             </>
           ) : (
             <div className="bg-surface-2 border-2 border-dashed border-line rounded-2xl p-12 flex flex-col items-center justify-center text-center h-[500px] no-print">

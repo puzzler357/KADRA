@@ -69,7 +69,8 @@ interface DatabaseState {
   addArchive: (record: Omit<ArchiveRecord, 'id'>) => void;
   deleteArchive: (id: string) => void;
   templates: Template[];
-  addTemplate: (template: Omit<Template, 'id'>) => Promise<string | undefined>;
+  /** id можно задать: так восстанавливается системный шаблон Т-2. */
+  addTemplate: (template: Omit<Template, 'id'> & { id?: string }) => Promise<string | undefined>;
   updateTemplate: (id: string, template: Partial<Template>) => Promise<void>;
   deleteTemplate: (id: string) => Promise<void>;
   addDepartment: (dep: Omit<Department, 'id'>) => Promise<string | undefined>;
@@ -400,7 +401,7 @@ export const useDatabaseStore = create<DatabaseState & FetchActions & EntityActi
     addTemplate: async (template) => {
       if (blockedByLicense()) return undefined;
       const { id } = await api.createTemplate(template);
-      set((state) => ({ templates: [...state.templates, { id, ...template }] }));
+      set((state) => ({ templates: [...state.templates, { ...template, id }] }));
       return id;
     },
     updateTemplate: async (id, updated) => {
