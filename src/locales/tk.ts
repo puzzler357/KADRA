@@ -261,8 +261,9 @@ export const tk = {
       },
       actions: {
         menu: "Hereketler: {{name}}",
+        t2Card: "Şahsy kartoçka (T-2)",
         genDoc: "Resminama döretmek",
-        deleteConfirm: "{{name}} atly işgäri pozmak isleýändigiňize ynamyňyz barmy?"
+        deleteConfirm: "{{name}} atly işgäri şahsy kartoçkasy (T-2) bilen bilelikde pozmalymy? Ony dikeltmek mümkin bolmaz.\n\nIşgär işden çykan ýa-da başga wezipä geçen bolsa, ony pozmaň — «Kadr hereketleri» bölüminde işden boşatmagy ýa-da geçirmegi resmileşdiriň: kartoçka maglumatlar binýadynda galar, ony islendik wagt düzedip we çap edip bolar."
       },
       doc: {
         title: "Resminama döret",

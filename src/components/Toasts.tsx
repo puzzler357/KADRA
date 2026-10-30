@@ -110,7 +110,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
         >
           <div className="bg-surface border border-line rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
             <div className="p-6">
-              <p className="text-primary">{request.message}</p>
+              <p className="text-primary whitespace-pre-line">{request.message}</p>
             </div>
             <div className="flex gap-3 p-4 border-t border-line bg-surface-2">
               <button

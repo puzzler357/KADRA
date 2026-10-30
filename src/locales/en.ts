@@ -261,8 +261,9 @@ export const en = {
       },
       actions: {
         menu: "Actions: {{name}}",
+        t2Card: "Personal record card (T-2)",
         genDoc: "Generate document",
-        deleteConfirm: "Are you sure you want to delete employee {{name}}?"
+        deleteConfirm: "Delete employee {{name}} together with the personal record card (T-2)? It cannot be restored.\n\nIf the employee has left or moved to another position, do not delete them — record the dismissal or transfer in “HR movements”: the card stays in the database and can be corrected and printed at any time."
       },
       doc: {
         title: "Generate document",

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MoreHorizontal, Edit, Trash, FileText, Printer, X, History } from 'lucide-react';
+import { MoreHorizontal, Edit, Trash, FileText, Printer, X, History, IdCard } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useDatabaseStore, Employee, EmployeeCardPayload, Template } from '../store/useDatabaseStore';
 import EmployeeForm from './EmployeeForm';
 import EmployeeHistory from './EmployeeHistory';
@@ -16,6 +17,7 @@ export default function EmployeeActions({ employee }: { employee: Employee }) {
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const notify = useNotify();
+  const navigate = useNavigate();
 
   const { deleteEmployee, updateEmployee, templates } = useDatabaseStore();
 
@@ -31,6 +33,15 @@ export default function EmployeeActions({ employee }: { employee: Employee }) {
     } catch (e) {
       notify.error(e instanceof Error ? e.message : String(e));
     }
+  };
+
+  // Личная карточка печатается в любой момент — и у работающего, и у
+  // уволенного: генерация открывается сразу с шаблоном Т-2 и сотрудником.
+  const openT2 = () => {
+    setIsOpen(false);
+    const t2 = templates.find(item => isT2Template(item));
+    const query = new URLSearchParams({ employee: employee.id, ...(t2 ? { template: t2.id } : {}) });
+    navigate(`/generate?${query}`);
   };
 
   const openDocModal = () => {
@@ -74,6 +85,13 @@ export default function EmployeeActions({ employee }: { employee: Employee }) {
             >
               <FileText className="w-4 h-4" />
               {t('employees.actions.genDoc')}
+            </button>
+            <button
+              className="w-full text-left px-4 py-2 text-sm text-secondary dark:text-slate-300 hover:bg-surface-hover dark:hover:bg-slate-800 flex items-center gap-2"
+              onClick={openT2}
+            >
+              <IdCard className="w-4 h-4" />
+              {t('employees.actions.t2Card')}
             </button>
             <button
               className="w-full text-left px-4 py-2 text-sm text-secondary dark:text-slate-300 hover:bg-surface-hover dark:hover:bg-slate-800 flex items-center gap-2"

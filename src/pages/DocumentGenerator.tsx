@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { FileText, Download, Printer } from 'lucide-react';
 import { useDatabaseStore } from '../store/useDatabaseStore';
@@ -18,8 +19,11 @@ export default function DocumentGenerator() {
   const docxTemplatePath = useAppStore((s) => s.docxTemplatePath);
   const dates = useDates();
   const notify = useNotify();
-  const [selectedTemplate, setSelectedTemplate] = useState('');
-  const [selectedEmployee, setSelectedEmployee] = useState('');
+  // Шаблон и сотрудника можно передать в адресе: так из меню сотрудника
+  // сразу открывается его личная карточка (Т-2).
+  const [searchParams] = useSearchParams();
+  const [selectedTemplate, setSelectedTemplate] = useState(() => searchParams.get('template') ?? '');
+  const [selectedEmployee, setSelectedEmployee] = useState(() => searchParams.get('employee') ?? '');
   const [variables, setVariables] = useState<Record<string, string>>({});
   // Язык документа не обязан совпадать с языком интерфейса: справку на
   // туркменском печатают и из русского интерфейса.
