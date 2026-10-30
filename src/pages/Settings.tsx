@@ -30,8 +30,8 @@ export default function Settings() {
     currencySymbol, currencyPosition, currencyDecimals, thousandsSeparator,
     setCurrencySymbol, setCurrencyPosition, setCurrencyDecimals, setThousandsSeparator,
     docxTemplatePath, setDocxTemplatePath,
-    orgName, orgInn, orgDirector, dateFormat, startScreen, annualVacationDays,
-    setOrgName, setOrgInn, setOrgDirector, setDateFormat, setStartScreen, setAnnualVacationDays,
+    orgName, orgInn, orgDirector, orgDefaultAddress, dateFormat, startScreen, annualVacationDays,
+    setOrgName, setOrgInn, setOrgDirector, setOrgDefaultAddress, setDateFormat, setStartScreen, setAnnualVacationDays,
     requirePassword, setRequirePassword,
     lockTimeoutMinutes, setLockTimeoutMinutes, lock,
     resetAppearance, resetSettings, resetOrganizationSettings,
@@ -129,7 +129,7 @@ export default function Settings() {
 
   // «Общие»: поля правятся в черновике и применяются кнопкой «Сохранить».
   const savedGeneral = {
-    orgName, orgInn, orgDirector, dateFormat, startScreen, docxTemplatePath, annualVacationDays,
+    orgName, orgInn, orgDirector, orgDefaultAddress, dateFormat, startScreen, docxTemplatePath, annualVacationDays,
     currencySymbol, currencyPosition, currencyDecimals, thousandsSeparator,
   };
   const [generalDraft, setGeneralDraft] = useState(savedGeneral);
@@ -144,6 +144,7 @@ export default function Settings() {
     setOrgName(d.orgName.trim() || 'KADRA');
     setOrgInn(d.orgInn.trim());
     setOrgDirector(d.orgDirector.trim());
+    setOrgDefaultAddress(d.orgDefaultAddress.trim());
     setDateFormat(d.dateFormat);
     setStartScreen(d.startScreen);
     setDocxTemplatePath(d.docxTemplatePath.trim());
@@ -370,6 +371,18 @@ export default function Settings() {
                     onChange={(e) => setDraft('orgDirector', e.target.value)}
                     className="w-full bg-surface border border-line rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent-500"
                   />
+                </div>
+                <div>
+                  <label htmlFor="set-org-address" className="block text-sm font-medium mb-2 text-secondary">{t('settings.general.defaultAddress')}</label>
+                  <input
+                    id="set-org-address"
+                    type="text"
+                    value={generalDraft.orgDefaultAddress}
+                    onChange={(e) => setDraft('orgDefaultAddress', e.target.value)}
+                    aria-describedby="set-org-address-hint"
+                    className="w-full bg-surface border border-line rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent-500"
+                  />
+                  <p id="set-org-address-hint" className="text-xs text-muted mt-1">{t('settings.general.defaultAddressHint')}</p>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>

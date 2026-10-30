@@ -3,6 +3,7 @@ import { parsePeriod, periodBetween, toPeriod } from '../../src/lib/period';
 import { alphabetLetterOf, joinFullName, splitFullName } from '../../src/lib/personName';
 import { cardErrors } from '../../src/lib/validation';
 import { normalizeCardPayload } from '../../src/data/employeeCard';
+import { cardDraftFrom, cardPayloadFrom, sectionOfError } from '../../src/lib/cardDraft';
 
 describe('стаж как ISO-период', () => {
   it('читается и пишется', () => {
@@ -71,5 +72,39 @@ describe('проверка личной карточки', () => {
     expect(result.education.map((e) => [e.level, e.isMain])).toEqual([['higher', true], ['vocational_school', false]]);
     expect(result.family.map((f) => f.fullName)).toEqual(['Aýna']);
     expect(result.education.every((e) => typeof e.id === 'string' && e.id.length > 0)).toBe(true);
+  });
+});
+
+describe('черновик карточки в форме', () => {
+  it('новая карточка: ФИО разобрано, буква и адрес по умолчанию', () => {
+    const draft = cardDraftFrom(undefined, [], [], 'Şirow Serdar Annaýewiç', { homeAddress: 'ş. Baýramaly' });
+    expect(draft.fields).toMatchObject({ lastName: 'Şirow', firstName: 'Serdar', middleName: 'Annaýewiç', alphabetLetter: 'Ş', homeAddress: 'ş. Baýramaly' });
+    expect(draft.letterTouched).toBe(false);
+  });
+
+  it('сохранённая карточка проходит через форму без потерь', () => {
+    const card = {
+      id: 'e1', employeeId: 'e1', lastName: 'Иванов', firstName: 'Иван', alphabetLetter: 'Я',
+      partyJoinYear: 2001, youthUnionMember: false, totalExperience: 'P3Y0M5D', gender: 'male' as const,
+    };
+    const education = [{ id: 'ed1', employeeId: 'e1', level: 'higher' as const, graduationYear: 2005, isMain: true, orderIndex: 0 }];
+    const family = [{ id: 'f1', employeeId: 'e1', relation: 'son' as const, fullName: 'Иванов Пётр', birthYear: 2010, orderIndex: 0 }];
+    const draft = cardDraftFrom(card, education, family, 'Иванов Иван');
+    // Буква отличается от первой буквы фамилии — значит, правили руками.
+    expect(draft.letterTouched).toBe(true);
+    const payload = cardPayloadFrom(draft);
+    expect(payload.card).toMatchObject({ lastName: 'Иванов', firstName: 'Иван', alphabetLetter: 'Я', partyJoinYear: 2001, youthUnionMember: false, totalExperience: 'P3Y0M5D', gender: 'male' });
+    expect(payload.card.tradeUnionMember).toBeUndefined();
+    expect(payload.card.continuousExperience).toBeUndefined();
+    expect(payload.education).toEqual([expect.objectContaining({ id: 'ed1', level: 'higher', graduationYear: 2005, isMain: true })]);
+    expect(payload.family).toEqual([{ id: 'f1', relation: 'son', fullName: 'Иванов Пётр', birthYear: 2010 }]);
+  });
+
+  it('ошибка указывает на нужный раздел формы', () => {
+    expect(sectionOfError('education.1.graduationYear')).toBe('education');
+    expect(sectionOfError('passportIssueDate')).toBe('passport');
+    expect(sectionOfError('totalExperience')).toBe('experience');
+    expect(sectionOfError('partyJoinYear')).toBe('personal');
+    expect(sectionOfError('family.0.fullName')).toBe('family');
   });
 });

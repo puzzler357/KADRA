@@ -8,7 +8,7 @@ import * as api from '../data';
 import { useMoney } from '../lib/money';
 import { useAppStore } from '../store/useAppStore';
 import { useDatabaseStore } from '../store/useDatabaseStore';
-import type { Employee } from '../store/useDatabaseStore';
+import type { Employee, EmployeeCardPayload } from '../store/useDatabaseStore';
 
 /**
  * Профиль владельца.
@@ -94,8 +94,9 @@ export default function Profile() {
     { id: 'history', label: t('profile.history'), icon: History },
   ];
 
-  const handleEdit = (data: Omit<Employee, 'id'>) => {
-    if (card) updateEmployee(card.id, data);
+  // Ошибка сохранения уходит в форму: она её покажет и не закроется.
+  const handleEdit = async (data: Omit<Employee, 'id'>, cardPayload: EmployeeCardPayload) => {
+    if (card) await updateEmployee(card.id, data, cardPayload);
     setIsEditOpen(false);
   };
 

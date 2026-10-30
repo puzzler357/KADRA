@@ -6,10 +6,17 @@ import { X, Save } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { clickable } from '../lib/a11y';
 import { useDatabaseStore } from '../store/useDatabaseStore';
-import type { Employee } from '../store/useDatabaseStore';
+import type { Employee, EmployeeCardPayload } from '../store/useDatabaseStore';
+import { useAppStore } from '../store/useAppStore';
 import { positionStats } from '../lib/staffing';
-import { RATE_OPTIONS } from '../lib/validation';
+import { RATE_OPTIONS, cardErrors, hasErrors } from '../lib/validation';
 import { localDateISO } from '../lib/dates';
+import { cardDraftFrom, cardPayloadFrom, sectionOfError } from '../lib/cardDraft';
+import type { CardDraft } from '../lib/cardDraft';
+import { joinFullName, splitFullName, alphabetLetterOf } from '../lib/personName';
+import type { NameParts } from '../lib/personName';
+import { isApiError } from '../data/errors';
+import EmployeeCardSections, { FormSection, fieldClass, useOpenSections } from './EmployeeCardSections';
 
 const STATUSES = ['active', 'on_leave', 'probation', 'dismissed'] as const;
 const PAY_TYPES = ['salary', 'hourly', 'piecework'] as const;
@@ -31,11 +38,15 @@ export interface EmployeeFormValues {
 interface EmployeeFormProps {
   initialData?: Partial<Employee>;
   onClose: () => void;
-  /** Сохранение. Ошибка из слоя данных показывается в форме, окно не закрывается. */
-  onSubmit: (data: Omit<Employee, 'id'>) => Promise<void> | void;
+  /**
+   * Сохранение. card — личная карточка (Т-2) целиком, пишется вместе с
+   * сотрудником. Ошибка из слоя данных показывается в форме, окно не
+   * закрывается.
+   */
+  onSubmit: (data: Omit<Employee, 'id'>, card: EmployeeCardPayload) => Promise<void> | void;
 }
 
-const field = 'w-full bg-[var(--background)] border border-[var(--border-color)] rounded-xl px-4 py-2 text-sm text-primary focus:outline-none focus:ring-2 focus:ring-accent-500 aria-[invalid=true]:border-rose-500';
+const field = fieldClass;
 
 /**
  * Карточка сотрудника.
@@ -48,8 +59,21 @@ const field = 'w-full bg-[var(--background)] border border-[var(--border-color)]
  */
 export default function EmployeeForm({ initialData, onClose, onSubmit }: EmployeeFormProps) {
   const { t } = useTranslation();
-  const { departments, positions, employees } = useDatabaseStore();
+  const { departments, positions, employees, employeeCards, employeeEducation, employeeFamily } = useDatabaseStore();
+  const orgDefaultAddress = useAppStore((s) => s.orgDefaultAddress);
   const [formError, setFormError] = useState('');
+
+  // Личная карточка (Т-2): черновик живёт отдельно от react-hook-form —
+  // в нём повторяющиеся разделы и поля, которых нет у самого сотрудника.
+  const [draft, setDraft] = useState<CardDraft>(() => cardDraftFrom(
+    initialData?.id ? employeeCards.find((c) => c.employeeId === initialData.id) : undefined,
+    initialData?.id ? employeeEducation.filter((e) => e.employeeId === initialData.id) : [],
+    initialData?.id ? employeeFamily.filter((f) => f.employeeId === initialData.id) : [],
+    initialData?.fullName ?? '',
+    { homeAddress: initialData?.id ? undefined : orgDefaultAddress },
+  ));
+  const [cardFieldErrors, setCardFieldErrors] = useState<Record<string, string>>({});
+  const sections = useOpenSections();
 
   const schema = useMemo(() => z.object({
     fullName: z.string().trim().min(2, t('employees.form.validation.nameMin')),
@@ -95,6 +119,22 @@ export default function EmployeeForm({ initialData, onClose, onSubmit }: Employe
     register('department');
     register('position');
   }, [register]);
+
+  // ФИО одной строкой и по частям — одно и то же, правка любого из них
+  // меняет другое. Синхронизация в обработчиках, а не в эффекте: так нет
+  // круга «поле → эффект → поле».
+  const onFullNameInput = (value: string) => {
+    const parts = splitFullName(value);
+    setDraft((d) => ({
+      ...d,
+      fields: {
+        ...d.fields,
+        ...parts,
+        alphabetLetter: d.letterTouched ? d.fields.alphabetLetter : alphabetLetterOf(parts.lastName),
+      },
+    }));
+  };
+  const onNamesChange = (parts: NameParts) => setValue('fullName', joinFullName(parts), { shouldValidate: true });
 
   const status = watch('status');
   const departmentName = watch('department');
@@ -150,6 +190,14 @@ export default function EmployeeForm({ initialData, onClose, onSubmit }: Employe
 
   const submit = async (values: EmployeeFormValues) => {
     setFormError('');
+    const card = cardPayloadFrom(draft);
+    const problems = cardErrors(card, values.birthDate);
+    setCardFieldErrors(problems);
+    if (hasErrors(problems)) {
+      sections.reveal(Object.keys(problems).map(sectionOfError));
+      setFormError(t('card.fixErrors'));
+      return;
+    }
     try {
       await onSubmit({
         fullName: values.fullName.trim().replace(/\s+/g, ' '),
@@ -164,8 +212,15 @@ export default function EmployeeForm({ initialData, onClose, onSubmit }: Employe
         paymentType: values.paymentType,
         salary: Number(values.salary) || 0,
         rate: Number(values.rate) || 1,
-      });
+      }, card);
     } catch (e) {
+      // Сервер проверяет карточку теми же правилами; его ошибки по полям
+      // показываем там же, где и свои.
+      const fields = (e as { fields?: Record<string, string> }).fields;
+      if (isApiError(e, 'card.validation') && fields) {
+        setCardFieldErrors(fields);
+        sections.reveal(Object.keys(fields).map(sectionOfError));
+      }
       setFormError(e instanceof Error ? e.message : String(e));
     }
   };
@@ -180,7 +235,7 @@ export default function EmployeeForm({ initialData, onClose, onSubmit }: Employe
     <div className="fixed inset-0 z-50 overflow-hidden flex justify-end">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity" {...clickable(onClose, t('common.close'))} />
 
-      <div role="dialog" aria-modal="true" aria-labelledby="employee-form-title" className="relative w-full max-w-md bg-[var(--sidebar-bg)] border-l border-[var(--border-color)] h-full flex flex-col shadow-2xl animate-in slide-in-from-right duration-300">
+      <div role="dialog" aria-modal="true" aria-labelledby="employee-form-title" className="relative w-full max-w-xl bg-[var(--sidebar-bg)] border-l border-[var(--border-color)] h-full flex flex-col shadow-2xl animate-in slide-in-from-right duration-300">
         <div className="flex items-center justify-between p-6 border-b border-[var(--border-color)]">
           <h2 id="employee-form-title" className="text-xl font-semibold tracking-tight">{initialData ? t('employees.form.editTitle') : t('employees.form.newTitle')}</h2>
           <button onClick={onClose} aria-label={t('common.close')} className="p-2 rounded-xl hover:bg-surface-hover text-muted transition-colors">
@@ -188,10 +243,11 @@ export default function EmployeeForm({ initialData, onClose, onSubmit }: Employe
           </button>
         </div>
 
-        <form id="employee-form" onSubmit={handleSubmit(submit)} className="flex-1 overflow-y-auto p-6 space-y-5" noValidate>
+        <form id="employee-form" onSubmit={handleSubmit(submit, (problems) => sections.reveal(Object.keys(problems).length > 0 ? ['main'] : []))} className="flex-1 overflow-y-auto p-6 space-y-3" noValidate>
+          <FormSection id="card-section-main" title={t('card.sections.main')} open={sections.open.has('main')} onToggle={() => sections.toggle('main')} hasErrors={Object.keys(errors).length > 0}>
           <div>
             <label htmlFor="emp-fullName" className="block text-sm font-medium mb-2">{t('employees.col.fullName')} *</label>
-            <input id="emp-fullName" {...register('fullName')} aria-invalid={Boolean(error('fullName'))} className={field} placeholder={t('employees.form.ph.fullName')} />
+            <input id="emp-fullName" {...register('fullName', { onChange: (e) => onFullNameInput(e.target.value) })} aria-invalid={Boolean(error('fullName'))} className={field} placeholder={t('employees.form.ph.fullName')} />
             {errorLine('fullName')}
           </div>
 
@@ -321,6 +377,16 @@ export default function EmployeeForm({ initialData, onClose, onSubmit }: Employe
               </div>
             </div>
           </div>
+          </FormSection>
+
+          <EmployeeCardSections
+            draft={draft}
+            onChange={setDraft}
+            onNamesChange={onNamesChange}
+            errors={cardFieldErrors}
+            open={sections.open}
+            onToggle={sections.toggle}
+          />
 
           {formError && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{formError}</p>}
         </form>

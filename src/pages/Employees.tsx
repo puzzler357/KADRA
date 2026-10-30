@@ -25,7 +25,7 @@ import { TableSkeleton } from '../components/States';
 import { useMoney } from '../lib/money';
 import { useDebouncedValue } from '../lib/useDebouncedValue';
 import { useDatabaseStore } from '../store/useDatabaseStore';
-import type { Employee } from '../store/useDatabaseStore';
+import type { Employee, EmployeeCardPayload } from '../store/useDatabaseStore';
 import { useAppStore } from '../store/useAppStore';
 import { fileStamp } from '../lib/dates';
 import { useNotify } from '../components/Toasts';
@@ -92,8 +92,8 @@ export default function Employees() {
     searchInput !== '' || departmentFilter !== 'all' || statusFilter !== 'all' || rateFilter !== 'all';
 
   // Ошибка сохранения пробрасывается в форму: она покажет её и не закроется.
-  const handleAddEmployee = async (newEmployee: Omit<Employee, 'id'>) => {
-    await addEmployee(newEmployee);
+  const handleAddEmployee = async (newEmployee: Omit<Employee, 'id'>, card: EmployeeCardPayload) => {
+    await addEmployee(newEmployee, card);
     setIsFormOpen(false);
     notify.success(t('employees.saved'));
   };

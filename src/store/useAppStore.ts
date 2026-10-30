@@ -47,6 +47,8 @@ interface AppState {
   orgName: string;
   orgInn: string;
   orgDirector: string;
+  /** Домашний адрес, подставляемый в личную карточку нового сотрудника. */
+  orgDefaultAddress: string;
   dateFormat: DateFormat;
   startScreen: string;
   /** Годовая норма отпуска, календарных дней. */
@@ -54,6 +56,7 @@ interface AppState {
   setOrgName: (value: string) => void;
   setOrgInn: (value: string) => void;
   setOrgDirector: (value: string) => void;
+  setOrgDefaultAddress: (value: string) => void;
   setDateFormat: (value: DateFormat) => void;
   setStartScreen: (value: string) => void;
   setAnnualVacationDays: (value: number) => void;
@@ -121,6 +124,7 @@ const ORGANIZATION_DEFAULTS = {
   orgName: 'KADRA',
   orgInn: '',
   orgDirector: '',
+  orgDefaultAddress: '',
   dateFormat: 'dd.MM.yyyy' as DateFormat,
   startScreen: '/dashboard',
   annualVacationDays: 24,
@@ -205,12 +209,14 @@ export const useAppStore = create<AppState>()(
       orgName: ORGANIZATION_DEFAULTS.orgName,
       orgInn: '',
       orgDirector: '',
+      orgDefaultAddress: '',
       dateFormat: ORGANIZATION_DEFAULTS.dateFormat,
       startScreen: ORGANIZATION_DEFAULTS.startScreen,
       annualVacationDays: ORGANIZATION_DEFAULTS.annualVacationDays,
       setOrgName: (orgName) => set({ orgName }),
       setOrgInn: (orgInn) => set({ orgInn }),
       setOrgDirector: (orgDirector) => set({ orgDirector }),
+      setOrgDefaultAddress: (orgDefaultAddress) => set({ orgDefaultAddress }),
       setDateFormat: (dateFormat) => set({ dateFormat }),
       setStartScreen: (startScreen) => set({ startScreen }),
       setAnnualVacationDays: (annualVacationDays) =>

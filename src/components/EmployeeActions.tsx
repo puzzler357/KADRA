@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MoreHorizontal, Edit, Trash, FileText, Printer, X, History } from 'lucide-react';
-import { useDatabaseStore, Employee, Template } from '../store/useDatabaseStore';
+import { useDatabaseStore, Employee, EmployeeCardPayload, Template } from '../store/useDatabaseStore';
 import EmployeeForm from './EmployeeForm';
 import EmployeeHistory from './EmployeeHistory';
 import { PrintPortal, TemplateDocument, useTemplateValues } from './TemplateDocument';
@@ -38,8 +38,8 @@ export default function EmployeeActions({ employee }: { employee: Employee }) {
   };
 
   // Ошибка сохранения уходит в форму: она её покажет и не закроется.
-  const handleEdit = async (data: Omit<Employee, 'id'>) => {
-    await updateEmployee(employee.id, data);
+  const handleEdit = async (data: Omit<Employee, 'id'>, card: EmployeeCardPayload) => {
+    await updateEmployee(employee.id, data, card);
     setIsEditOpen(false);
     notify.success(t('employees.saved'));
   };
