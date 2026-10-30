@@ -22,8 +22,8 @@ describe('таблицы экранов подбора, отпусков, онб
     // Значение под каждый тип колонки, чтобы не описывать тело руками.
     const payload: Record<string, unknown> = {};
     for (const c of entity.columns) {
-      if (c.kind === 'bool') payload[c.field] = true;
-      else if (c.kind === 'number') payload[c.field] = 7;
+      if (c.kind === 'bool' || c.kind === 'optBool') payload[c.field] = true;
+      else if (c.kind === 'number' || c.kind === 'optNumber') payload[c.field] = 7;
       else payload[c.field] = `${c.field}-значение`;
     }
 

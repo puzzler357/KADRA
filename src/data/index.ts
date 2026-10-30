@@ -7,6 +7,7 @@ import { ApiError } from './errors';
 import i18n from '../i18n';
 import type {
   Employee, Department, Position, TimesheetRecord, ArchiveRecord, ArchiveFilters, Template, LoginResult, AuthStatus,
+  EmployeeCardPayload,
 } from './types';
 import { newId } from '../lib/id';
 
@@ -60,10 +61,14 @@ const sendJson = (method: string, url: string, body?: unknown) =>
 export const listEmployees = (): Promise<Employee[]> =>
   isTauri ? tauri.listEmployees() : getJson('/api/employees');
 
-export const createEmployee = (emp: Omit<Employee, 'id'> & { id?: string }): Promise<{ id: string }> => {
-  if (isTauri) return tauri.createEmployee(emp);
+/**
+ * card — личная карточка (Т-2) с образованием и семьёй. Пишется одной
+ * транзакцией с сотрудником; без card карточка не меняется.
+ */
+export const createEmployee = (emp: Omit<Employee, 'id'> & { id?: string }, card?: EmployeeCardPayload): Promise<{ id: string }> => {
+  if (isTauri) return tauri.createEmployee(emp, card);
   const id = emp.id || rid();
-  return sendJson('POST', '/api/employees', { ...emp, id }).then(() => ({ id }));
+  return sendJson('POST', '/api/employees', { ...emp, id, ...(card ? { card } : {}) }).then(() => ({ id }));
 };
 
 // Массовая вставка для импорта: обе ветки пишут одной транзакцией, чтобы
@@ -74,8 +79,9 @@ export const createEmployeesBulk = (rows: (Omit<Employee, 'id'> & { id?: string 
   return sendJson('POST', '/api/employees/bulk', { employees: withIds });
 };
 
-export const updateEmployee = (id: string, data: Partial<Employee>): Promise<void> =>
-  isTauri ? tauri.updateEmployeeRow(id, data) : sendJson('PUT', `/api/employees/${id}`, data).then(() => undefined);
+export const updateEmployee = (id: string, data: Partial<Employee>, card?: EmployeeCardPayload): Promise<void> =>
+  isTauri ? tauri.updateEmployeeRow(id, data, card)
+    : sendJson('PUT', `/api/employees/${id}`, { ...data, ...(card ? { card } : {}) }).then(() => undefined);
 
 export const deleteEmployee = (id: string): Promise<void> =>
   isTauri ? tauri.deleteEmployeeRow(id) : sendJson('DELETE', `/api/employees/${id}`).then(() => undefined);

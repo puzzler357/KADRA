@@ -1,5 +1,5 @@
 {
-  "latest": 9,
+  "latest": 10,
   "migrationsTableSql": "\n  CREATE TABLE IF NOT EXISTS _migrations (\n    version INTEGER PRIMARY KEY,\n    name TEXT NOT NULL,\n    applied_at TEXT NOT NULL\n  );\n",
   "migrations": [
     {
@@ -117,6 +117,24 @@
           "table": "movements",
           "column": "employee_name",
           "definition": "TEXT"
+        }
+      ]
+    },
+    {
+      "version": 10,
+      "name": "employee-t2-card",
+      "steps": [
+        {
+          "kind": "sql",
+          "sql": "CREATE TABLE IF NOT EXISTS employee_cards (\n    id TEXT PRIMARY KEY,\n    employee_id TEXT NOT NULL,\n    personal_card_number TEXT,\n    gender TEXT,\n    alphabet_letter TEXT,\n    last_name TEXT,\n    first_name TEXT,\n    middle_name TEXT,\n    birth_place TEXT,\n    nationality TEXT,\n    party_membership TEXT,\n    party_join_year INTEGER,\n    youth_union_member INTEGER,\n    youth_union_since_year INTEGER,\n    trade_union_member INTEGER,\n    main_profession TEXT,\n    experience_in_profession TEXT,\n    total_experience TEXT,\n    continuous_experience TEXT,\n    last_workplace TEXT,\n    last_position TEXT,\n    last_dismissal_date TEXT,\n    last_dismissal_reason TEXT,\n    marital_status TEXT,\n    passport_series TEXT,\n    passport_number TEXT,\n    passport_issued_by TEXT,\n    passport_issue_date TEXT,\n    home_address TEXT,\n    phone TEXT,\n    military_group TEXT,\n    military_category TEXT,\n    military_composition TEXT,\n    military_rank TEXT,\n    military_specialty_number TEXT,\n    military_fitness TEXT,\n    military_office TEXT,\n    special_registration_number TEXT,\n    additional_info TEXT,\n    card_filled_date TEXT\n  );\n  CREATE INDEX IF NOT EXISTS idx_employee_cards_employee_id ON employee_cards(employee_id);\n  CREATE TABLE IF NOT EXISTS employee_education (\n    id TEXT PRIMARY KEY,\n    employee_id TEXT NOT NULL,\n    level TEXT,\n    grades_completed INTEGER,\n    institution_name TEXT,\n    graduation_year INTEGER,\n    study_form TEXT,\n    specialty TEXT,\n    qualification TEXT,\n    document_type TEXT,\n    document_number TEXT,\n    document_date TEXT,\n    is_main INTEGER NOT NULL DEFAULT 0,\n    note TEXT,\n    order_index INTEGER NOT NULL DEFAULT 0\n  );\n  CREATE INDEX IF NOT EXISTS idx_employee_education_employee_id ON employee_education(employee_id);\n  CREATE TABLE IF NOT EXISTS employee_family_members (\n    id TEXT PRIMARY KEY,\n    employee_id TEXT NOT NULL,\n    relation TEXT NOT NULL,\n    full_name TEXT NOT NULL,\n    birth_year INTEGER,\n    birth_date TEXT,\n    order_index INTEGER NOT NULL DEFAULT 0\n  );\n  CREATE INDEX IF NOT EXISTS idx_employee_family_members_employee_id ON employee_family_members(employee_id);"
+        },
+        {
+          "kind": "sql",
+          "sql": "\n  WITH src AS (\n    SELECT id, hire_date, trim(full_name) || ' ' AS n FROM employees\n  ),\n  first_cut AS (\n    SELECT id, hire_date,\n      substr(n, 1, instr(n, ' ') - 1) AS last_name,\n      ltrim(substr(n, instr(n, ' ') + 1)) AS rest\n    FROM src\n  )\n  INSERT OR IGNORE INTO employee_cards (id, employee_id, last_name, first_name, middle_name, alphabet_letter, card_filled_date)\n  SELECT id, id,\n    nullif(last_name, ''),\n    nullif(substr(rest, 1, instr(rest, ' ') - 1), ''),\n    nullif(trim(substr(rest, instr(rest, ' ') + 1)), ''),\n    nullif(substr(last_name, 1, 1), ''),\n    hire_date\n  FROM first_cut;\n"
+        },
+        {
+          "kind": "sql",
+          "sql": "\n  INSERT OR IGNORE INTO templates (id, name, blocks)\n  VALUES ('t2-card', 'Личная карточка (форма Т-2)', '[{\"id\":\"1\",\"type\":\"t2\",\"content\":\"{\\\"rotation\\\":90}\"}]');\n"
         }
       ]
     }

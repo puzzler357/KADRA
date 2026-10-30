@@ -5,17 +5,18 @@ import { ReadOnlyError } from '../data/shellDb';
 import { notifyOutsideReact } from '../components/Toasts';
 import { useLicenseStore } from './useLicenseStore';
 import { ENTITIES, ENTITY_BY_TABLE, TABLES } from '../data/entities';
+import { materializeCard, normalizeCardPayload } from '../data/employeeCard';
 import type {
   Employee, Department, Position, TimesheetRecord, ArchiveRecord, ArchiveFilters, Template,
   Candidate, TimeOffRequest, ChecklistTask, Goal, Review, KbCategory, KbArticle, Movement, AuditEntry, ReportPreset, BackupEntry,
-  StaffingRevision, ReviewCycle,
+  StaffingRevision, ReviewCycle, EmployeeCard, EmployeeEducation, EmployeeFamilyMember, EmployeeCardPayload,
 } from '../data/types';
 
 // Ре-экспорт типов: страницы импортируют их из этого модуля.
 export type {
   Employee, Department, Position, TimesheetRecord, ArchiveRecord, ArchiveFilters, Template,
   Candidate, CandidateStatus, TimeOffRequest, ChecklistTask, Goal, Review, KbCategory, KbArticle, Movement, MovementType, AuditEntry, ReportPreset, BackupEntry,
-  StaffingRevision, ReviewCycle,
+  StaffingRevision, ReviewCycle, EmployeeCard, EmployeeEducation, EmployeeFamilyMember, EmployeeCardPayload,
 } from '../data/types';
 export { TABLES } from '../data/entities';
 
@@ -47,8 +48,9 @@ function blockedByLicense(): boolean {
 interface DatabaseState {
   employees: Employee[];
   /** Ошибки слоя данных пробрасываются: экран показывает их и не закрывает форму. */
-  addEmployee: (emp: Omit<Employee, 'id'>) => Promise<void>;
-  updateEmployee: (id: string, emp: Partial<Employee>) => Promise<void>;
+  /** card — личная карточка (Т-2); пишется одной транзакцией с сотрудником. */
+  addEmployee: (emp: Omit<Employee, 'id'>, card?: EmployeeCardPayload) => Promise<void>;
+  updateEmployee: (id: string, emp: Partial<Employee>, card?: EmployeeCardPayload) => Promise<void>;
   deleteEmployee: (id: string) => Promise<void>;
   setEmployees: (emps: Employee[]) => void;
   /** Массовый импорт: пишет строки в БД одной транзакцией и добавляет их в стор. */
@@ -89,6 +91,10 @@ interface DatabaseState {
   backups: BackupEntry[];
   staffingRevisions: StaffingRevision[];
   reviewCycles: ReviewCycle[];
+  // Личные карточки (Т-2) и их повторяющиеся разделы.
+  employeeCards: EmployeeCard[];
+  employeeEducation: EmployeeEducation[];
+  employeeFamily: EmployeeFamilyMember[];
 
   addPosition: (pos: Omit<Position, 'id'>) => Promise<void>;
   updatePosition: (id: string, data: Partial<Position>) => Promise<void>;
@@ -126,6 +132,24 @@ interface FetchActions {
   fetchArchiveFacets: () => Promise<void>;
 }
 
+/**
+ * Карточка сотрудника в сторе после записи: прежние строки трёх таблиц
+ * заменяются новыми. undefined — карточку не трогали, null — удалена.
+ */
+function cardState(
+  state: Pick<DatabaseState, 'employeeCards' | 'employeeEducation' | 'employeeFamily'>,
+  employeeId: string,
+  payload: EmployeeCardPayload | null | undefined,
+): Partial<DatabaseState> {
+  if (payload === undefined) return {};
+  const rows = payload ? materializeCard(employeeId, payload) : null;
+  return {
+    employeeCards: [...state.employeeCards.filter((c) => c.employeeId !== employeeId), ...(rows ? [rows.card] : [])],
+    employeeEducation: [...state.employeeEducation.filter((r) => r.employeeId !== employeeId), ...(rows?.education ?? [])],
+    employeeFamily: [...state.employeeFamily.filter((r) => r.employeeId !== employeeId), ...(rows?.family ?? [])],
+  };
+}
+
 export const useDatabaseStore = create<DatabaseState & FetchActions & EntityActions>()(
   (set, get) => ({
     employees: [],
@@ -149,6 +173,9 @@ export const useDatabaseStore = create<DatabaseState & FetchActions & EntityActi
     backups: [],
     staffingRevisions: [],
     reviewCycles: [],
+    employeeCards: [],
+    employeeEducation: [],
+    employeeFamily: [],
 
     loading: false,
     error: null,
@@ -251,22 +278,28 @@ export const useDatabaseStore = create<DatabaseState & FetchActions & EntityActi
       }
     },
 
-    addEmployee: async (emp) => {
+    addEmployee: async (emp, card) => {
       if (blockedByLicense()) return;
-      const { id } = await api.createEmployee(emp);
-      set((state) => ({ employees: [...state.employees, { ...emp, id }] }));
+      // id строк разделов назначаются здесь: стор и база должны совпасть.
+      const prepared = card ? normalizeCardPayload(card) : undefined;
+      const { id } = await api.createEmployee(emp, prepared);
+      set((state) => ({ employees: [...state.employees, { ...emp, id }], ...cardState(state, id, prepared) }));
     },
     // Сначала база, потом стор: при отказе (проверка полей, лицензия) экран
     // не должен показывать правку, которой нет в базе.
-    updateEmployee: async (id, updated) => {
+    updateEmployee: async (id, updated, card) => {
       if (blockedByLicense()) return;
-      await api.updateEmployee(id, updated);
-      set((state) => ({ employees: state.employees.map((e) => (e.id === id ? { ...e, ...updated } : e)) }));
+      const prepared = card ? normalizeCardPayload(card) : undefined;
+      await api.updateEmployee(id, updated, prepared);
+      set((state) => ({
+        employees: state.employees.map((e) => (e.id === id ? { ...e, ...updated } : e)),
+        ...cardState(state, id, prepared),
+      }));
     },
     deleteEmployee: async (id) => {
       if (blockedByLicense()) return;
       await api.deleteEmployee(id);
-      set((state) => ({ employees: state.employees.filter((e) => e.id !== id) }));
+      set((state) => ({ employees: state.employees.filter((e) => e.id !== id), ...cardState(state, id, null) }));
     },
     setEmployees: (emps) => {
       set({ employees: emps });

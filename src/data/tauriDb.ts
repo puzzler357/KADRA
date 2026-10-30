@@ -7,13 +7,15 @@
 import bcrypt from 'bcryptjs';
 import type {
   Employee, Department, Position, TimesheetRecord, ArchiveRecord, ArchiveFilters, Template, LoginResult, AuthStatus,
+  EmployeeCardPayload,
 } from './types';
 import {
   ENTITIES, ENTITY_BY_TABLE, AUDIT_TABLE, BACKUP_TABLES, insertSql, selectSql, updateSql, rowToObject, objectToValues,
 } from './entities';
 import { employeePatchFor, employeeUpdate, movementError, movementRecord } from './movements';
 import { demoCleanupStatements } from './demo';
-import { departmentNameError, employeeErrors, hasErrors, parentError, positionErrors, templateError } from '../lib/validation';
+import { cardErrors, departmentNameError, employeeErrors, hasErrors, parentError, positionErrors, templateError } from '../lib/validation';
+import { cardDeleteStatements, cardStatements, normalizeCardPayload } from './employeeCard';
 import { apiError } from './errors';
 import { shellDb, isReadOnlyError } from './shellDb';
 import type { ShellDb, SqlStatement } from './shellDb';
@@ -74,12 +76,22 @@ function assertEmployee(e: Partial<Employee>): void {
   if (hasErrors(employeeErrors(e))) throw apiError('emp.validation', 'Проверьте заполнение карточки');
 }
 
-export async function createEmployee(emp: Omit<Employee, 'id'> & { id?: string }): Promise<{ id: string }> {
+/** Личная карточка (Т-2), готовая к записи; null — форма её не присылала. */
+function preparedCard(card: EmployeeCardPayload | undefined, birthDate?: string | null): EmployeeCardPayload | null {
+  if (!card) return null;
+  const normalized = normalizeCardPayload(card);
+  if (hasErrors(cardErrors(normalized, birthDate))) throw apiError('card.validation', 'Проверьте заполнение личной карточки');
+  return normalized;
+}
+
+export async function createEmployee(emp: Omit<Employee, 'id'> & { id?: string }, card?: EmployeeCardPayload): Promise<{ id: string }> {
   const db = await getDb();
   assertEmployee(emp);
+  const prepared = preparedCard(card, emp.birthDate);
   const id = emp.id || rid();
   await db.transaction([
     { sql: INSERT_EMPLOYEE, params: employeeValues(id, emp) },
+    ...(prepared ? cardStatements(id, prepared) : []),
     auditStatement('create', 'employees', id, String(emp.fullName).trim()),
   ]);
   return { id };
@@ -101,24 +113,31 @@ export async function createEmployeesBulk(rows: (Omit<Employee, 'id'> & { id?: s
 
 // Обновление поверх текущей строки: непереданные поля остаются прежними.
 // Раньше они превращались в NULL, если экран присылал не всю карточку.
-export async function updateEmployeeRow(id: string, patch: Partial<Employee>): Promise<void> {
+export async function updateEmployeeRow(id: string, patch: Partial<Employee>, card?: EmployeeCardPayload): Promise<void> {
   const db = await getDb();
   const rows = await db.select<any[]>('SELECT * FROM employees WHERE id = ?', [id]);
   if (!rows[0]) throw apiError('emp.notFound', 'Сотрудник не найден');
   const e = { ...employeeFromRow(rows[0]), ...patch };
   assertEmployee(e);
+  const prepared = preparedCard(card, e.birthDate);
   await db.transaction([
     {
       sql: 'UPDATE employees SET full_name = ?, position = ?, department = ?, status = ?, hire_date = ?, tab_number = ?, birth_date = ?, payment_type = ?, salary = ?, rate = ?, dismissal_date = ? WHERE id = ?',
       params: [...employeeValues(id, e).slice(1), id],
     },
+    ...(prepared ? cardStatements(id, prepared) : []),
     auditStatement('update', 'employees', id, e.fullName ?? null),
   ]);
 }
+// Личная карточка уходит вместе с сотрудником: паспортные данные человека,
+// которого в базе больше нет, хранить незачем.
 export async function deleteEmployeeRow(id: string): Promise<void> {
   const db = await getDb();
   const rows = await db.select<{ full_name: string }[]>('SELECT full_name FROM employees WHERE id = ?', [id]);
-  await db.execute('DELETE FROM employees WHERE id = ?', [id]);
+  await db.transaction([
+    ...cardDeleteStatements(id),
+    { sql: 'DELETE FROM employees WHERE id = ?', params: [id] },
+  ]);
   await audit(db, 'delete', 'employees', id, rows[0]?.full_name ?? null);
 }
 

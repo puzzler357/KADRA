@@ -36,6 +36,105 @@ export interface Employee {
   dismissalDate?: string | null;
 }
 
+export type Gender = 'male' | 'female';
+export type MaritalStatus = 'married' | 'single' | 'divorced' | 'widowed';
+export type EducationLevel = 'higher' | 'secondary_vocational' | 'secondary_general' | 'incomplete_secondary' | 'vocational_school';
+export type StudyForm = 'full_time' | 'evening' | 'distance';
+export type EducationDocument = 'diploma' | 'certificate';
+export type FamilyRelation = 'spouse_wife' | 'spouse_husband' | 'son' | 'daughter' | 'father' | 'mother' | 'other';
+export type MilitaryComposition = 'soldiers_sergeants' | 'officers' | 'other';
+export type MilitaryFitness = 'fit' | 'limited' | 'unfit' | 'other';
+
+/**
+ * Личная карточка (форма Т-2). Все поля необязательны: старые сотрудники и
+ * приём «по-быстрому» обходятся без неё. id совпадает с id сотрудника.
+ * Справочные значения хранятся кодами — так их можно напечатать на любом
+ * языке. Стаж — ISO-период P{г}Y{м}M{д}D.
+ */
+export interface EmployeeCard {
+  id: string;
+  employeeId: string;
+  personalCardNumber?: string;
+  gender?: Gender;
+  alphabetLetter?: string;
+  lastName?: string;
+  firstName?: string;
+  middleName?: string;
+  birthPlace?: string;
+  nationality?: string;
+  partyMembership?: string;
+  partyJoinYear?: number;
+  youthUnionMember?: boolean;
+  youthUnionSinceYear?: number;
+  tradeUnionMember?: boolean;
+  mainProfession?: string;
+  experienceInProfession?: string;
+  totalExperience?: string;
+  continuousExperience?: string;
+  lastWorkplace?: string;
+  lastPosition?: string;
+  lastDismissalDate?: string;
+  lastDismissalReason?: string;
+  maritalStatus?: MaritalStatus;
+  passportSeries?: string;
+  passportNumber?: string;
+  passportIssuedBy?: string;
+  passportIssueDate?: string;
+  homeAddress?: string;
+  phone?: string;
+  militaryGroup?: string;
+  militaryCategory?: string;
+  militaryComposition?: MilitaryComposition;
+  militaryRank?: string;
+  militarySpecialtyNumber?: string;
+  militaryFitness?: MilitaryFitness;
+  militaryOffice?: string;
+  specialRegistrationNumber?: string;
+  additionalInfo?: string;
+  cardFilledDate?: string;
+}
+
+export interface EmployeeEducation {
+  id: string;
+  employeeId: string;
+  level?: EducationLevel;
+  /** Сколько классов — для неполного среднего. */
+  gradesCompleted?: number;
+  institutionName?: string;
+  graduationYear?: number;
+  studyForm?: StudyForm;
+  specialty?: string;
+  qualification?: string;
+  documentType?: EducationDocument;
+  documentNumber?: string;
+  documentDate?: string;
+  /** Основное образование: его данные идут в пп. 8–10 карточки. */
+  isMain: boolean;
+  note?: string;
+  orderIndex: number;
+}
+
+export interface EmployeeFamilyMember {
+  id: string;
+  employeeId: string;
+  relation: FamilyRelation;
+  fullName: string;
+  birthYear?: number;
+  birthDate?: string;
+  orderIndex: number;
+}
+
+/**
+ * Карточка вместе с повторяющимися разделами — так её сохраняет форма.
+ * Пишется одной транзакцией с самим сотрудником.
+ */
+export interface EmployeeCardPayload {
+  card: Omit<EmployeeCard, 'id' | 'employeeId'>;
+  /** id строки можно не передавать — его назначит normalizeCardPayload. */
+  education: (Omit<EmployeeEducation, 'id' | 'employeeId' | 'orderIndex'> & { id?: string })[];
+  family: (Omit<EmployeeFamilyMember, 'id' | 'employeeId' | 'orderIndex'> & { id?: string })[];
+}
+
 export interface TimesheetRecord {
   id: string;
   year: number;

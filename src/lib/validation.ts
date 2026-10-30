@@ -8,7 +8,7 @@
  *
  * Функции возвращают коды ошибок (errors.* в локализации), а не готовый текст.
  */
-import type { Department, Employee, Position } from '../data/types';
+import type { Department, Employee, EmployeeCardPayload, Position } from '../data/types';
 
 /** Имя для сравнения: без крайних и повторных пробелов, без учёта регистра. */
 export function normalizeName(value: string | null | undefined): string {
@@ -127,7 +127,95 @@ export function employeeErrors(e: Partial<Employee>): Partial<Record<keyof Emplo
 
 export const hasErrors = (errors: object): boolean => Object.keys(errors).length > 0;
 
-const BLOCK_TYPES = ['text', 'table', 'signature'];
+// ---- Личная карточка (форма Т-2) ----
+// Справочники хранятся кодами: подпись берётся из локализации на языке
+// интерфейса или печатаемого документа.
+
+export const GENDERS = ['male', 'female'] as const;
+export const MARITAL_STATUSES = ['married', 'single', 'divorced', 'widowed'] as const;
+export const EDUCATION_LEVELS = ['higher', 'secondary_vocational', 'secondary_general', 'incomplete_secondary', 'vocational_school'] as const;
+export const STUDY_FORMS = ['full_time', 'evening', 'distance'] as const;
+export const EDUCATION_DOCUMENTS = ['diploma', 'certificate'] as const;
+export const FAMILY_RELATIONS = ['spouse_wife', 'spouse_husband', 'son', 'daughter', 'father', 'mother', 'other'] as const;
+export const MILITARY_COMPOSITIONS = ['soldiers_sergeants', 'officers', 'other'] as const;
+export const MILITARY_FITNESS = ['fit', 'limited', 'unfit', 'other'] as const;
+
+/** Телефон: цифры, пробелы, скобки и дефисы, необязательный «+» в начале. */
+const PHONE = /^\+?[\d\s()-]{5,20}$/;
+const PERIOD = /^P(?:\d+Y)?(?:\d+M)?(?:\d+D)?$/;
+
+/**
+ * Ошибки личной карточки: ключ — путь к полю («partyJoinYear»,
+ * «education.0.graduationYear», «family.1.fullName»), значение — код
+ * errors.card.*. Пустой объект — всё в порядке.
+ *
+ * Годы — четырёхзначные и не в будущем; паспорт выдан не раньше рождения;
+ * стаж — неотрицательный период; коды справочников — из списков выше.
+ */
+export function cardErrors(
+  payload: EmployeeCardPayload,
+  birthDate?: string | null,
+  today: string = new Date().toISOString().slice(0, 10),
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const currentYear = Number(today.slice(0, 4));
+  const filled = (v: unknown) => v !== undefined && v !== null && v !== '';
+
+  const year = (path: string, value: unknown) => {
+    if (!filled(value)) return;
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1900 || n > currentYear) errors[path] = 'card.yearInvalid';
+  };
+  const date = (path: string, value: unknown) => {
+    if (!filled(value)) return;
+    if (!isIsoDate(value)) errors[path] = 'card.dateInvalid';
+    else if (value > today) errors[path] = 'card.dateFuture';
+  };
+  const oneOf = (path: string, value: unknown, allowed: readonly string[]) => {
+    if (filled(value) && !allowed.includes(String(value))) errors[path] = 'card.codeInvalid';
+  };
+
+  const c = payload.card ?? {};
+  oneOf('gender', c.gender, GENDERS);
+  oneOf('maritalStatus', c.maritalStatus, MARITAL_STATUSES);
+  oneOf('militaryComposition', c.militaryComposition, MILITARY_COMPOSITIONS);
+  oneOf('militaryFitness', c.militaryFitness, MILITARY_FITNESS);
+  year('partyJoinYear', c.partyJoinYear);
+  year('youthUnionSinceYear', c.youthUnionSinceYear);
+  for (const key of ['experienceInProfession', 'totalExperience', 'continuousExperience'] as const) {
+    if (filled(c[key]) && !PERIOD.test(String(c[key]))) errors[key] = 'card.periodInvalid';
+  }
+  date('lastDismissalDate', c.lastDismissalDate);
+  date('passportIssueDate', c.passportIssueDate);
+  date('cardFilledDate', c.cardFilledDate);
+  if (!errors.passportIssueDate && filled(c.passportIssueDate) && isIsoDate(birthDate) && String(c.passportIssueDate) < birthDate) {
+    errors.passportIssueDate = 'card.passportBeforeBirth';
+  }
+  if (filled(c.phone) && !PHONE.test(String(c.phone).trim())) errors.phone = 'card.phoneInvalid';
+
+  (payload.education ?? []).forEach((e, i) => {
+    oneOf(`education.${i}.level`, e.level, EDUCATION_LEVELS);
+    oneOf(`education.${i}.studyForm`, e.studyForm, STUDY_FORMS);
+    oneOf(`education.${i}.documentType`, e.documentType, EDUCATION_DOCUMENTS);
+    year(`education.${i}.graduationYear`, e.graduationYear);
+    date(`education.${i}.documentDate`, e.documentDate);
+    if (filled(e.gradesCompleted)) {
+      const n = Number(e.gradesCompleted);
+      if (!Number.isInteger(n) || n < 1 || n > 12) errors[`education.${i}.gradesCompleted`] = 'card.gradesInvalid';
+    }
+  });
+
+  (payload.family ?? []).forEach((f, i) => {
+    if (!String(f.fullName ?? '').trim()) errors[`family.${i}.fullName`] = 'card.familyNameRequired';
+    if (!FAMILY_RELATIONS.includes(f.relation)) errors[`family.${i}.relation`] = 'card.codeInvalid';
+    year(`family.${i}.birthYear`, f.birthYear);
+    date(`family.${i}.birthDate`, f.birthDate);
+  });
+
+  return errors;
+}
+
+const BLOCK_TYPES = ['text', 'table', 'signature', 't2'];
 
 /**
  * Шаблон документа: название обязательно, блоки — массив известных типов.

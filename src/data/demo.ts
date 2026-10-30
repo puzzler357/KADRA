@@ -38,7 +38,10 @@ export function demoIds(): Record<string, string[]> {
 const KEEP_TABLES = new Set(['kb_categories']);
 
 /** Таблицы, строки которых ссылаются на сотрудника через employee_id. */
-const EMPLOYEE_LINKED = ['timesheets', 'archives', 'time_off_requests', 'checklist_tasks', 'goals', 'reviews', 'movements'];
+const EMPLOYEE_LINKED = [
+  'timesheets', 'archives', 'time_off_requests', 'checklist_tasks', 'goals', 'reviews', 'movements',
+  'employee_cards', 'employee_education', 'employee_family_members',
+];
 
 export interface DemoStatement {
   sql: string;

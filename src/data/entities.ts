@@ -11,7 +11,12 @@
  * на БД не стоит.
  */
 
-export type ColumnKind = 'text' | 'number' | 'bool';
+/**
+ * optNumber и optBool — необязательные число и да/нет: NULL значит «не
+ * указано». Для личной карточки это важно: пустая графа «член профсоюза»
+ * печатается пустой, а не «нет».
+ */
+export type ColumnKind = 'text' | 'number' | 'bool' | 'optNumber' | 'optBool';
 
 export interface ColumnDef {
   /** Имя поля в API и в типах (camelCase). */
@@ -60,6 +65,15 @@ const int = (field: string, column: string, def = 0): ColumnDef =>
 
 const bool = (field: string, column: string): ColumnDef =>
   ({ field, column, sql: 'INTEGER NOT NULL DEFAULT 0', kind: 'bool' });
+
+const optInt = (field: string, column: string): ColumnDef =>
+  ({ field, column, sql: 'INTEGER', kind: 'optNumber' });
+
+const optBool = (field: string, column: string): ColumnDef =>
+  ({ field, column, sql: 'INTEGER', kind: 'optBool' });
+
+/** Необязательные текстовые колонки списком: у личной карточки их десятки. */
+const texts = (pairs: [string, string][]): ColumnDef[] => pairs.map(([field, column]) => text(field, column, false));
 
 export const ENTITIES: EntityDef[] = [
   {
@@ -252,6 +266,111 @@ export const ENTITIES: EntityDef[] = [
       text('updatedAt', 'updated_at'),
     ],
   },
+  {
+    // Личная карточка (форма Т-2): одна строка на сотрудника, id совпадает
+    // с id сотрудника. Отдельная таблица, а не колонки employees: карточка
+    // пишется целиком вместе с образованием и семьёй (см. employeeCard.ts),
+    // а список сотрудников её не читает.
+    table: 'employee_cards',
+    stateKey: 'employeeCards',
+    route: 'employee-cards',
+    selfFilling: true,
+    since: 10,
+    columns: [
+      text('employeeId', 'employee_id'),
+      ...texts([
+        ['personalCardNumber', 'personal_card_number'],
+        // male | female
+        ['gender', 'gender'],
+        ['alphabetLetter', 'alphabet_letter'],
+        ['lastName', 'last_name'],
+        ['firstName', 'first_name'],
+        ['middleName', 'middle_name'],
+        ['birthPlace', 'birth_place'],
+        ['nationality', 'nationality'],
+        ['partyMembership', 'party_membership'],
+      ]),
+      optInt('partyJoinYear', 'party_join_year'),
+      optBool('youthUnionMember', 'youth_union_member'),
+      optInt('youthUnionSinceYear', 'youth_union_since_year'),
+      optBool('tradeUnionMember', 'trade_union_member'),
+      ...texts([
+        ['mainProfession', 'main_profession'],
+        // Стаж — ISO-период P{г}Y{м}M{д}D (lib/period.ts).
+        ['experienceInProfession', 'experience_in_profession'],
+        ['totalExperience', 'total_experience'],
+        ['continuousExperience', 'continuous_experience'],
+        ['lastWorkplace', 'last_workplace'],
+        ['lastPosition', 'last_position'],
+        ['lastDismissalDate', 'last_dismissal_date'],
+        ['lastDismissalReason', 'last_dismissal_reason'],
+        // married | single | divorced | widowed
+        ['maritalStatus', 'marital_status'],
+        ['passportSeries', 'passport_series'],
+        ['passportNumber', 'passport_number'],
+        ['passportIssuedBy', 'passport_issued_by'],
+        ['passportIssueDate', 'passport_issue_date'],
+        ['homeAddress', 'home_address'],
+        ['phone', 'phone'],
+        ['militaryGroup', 'military_group'],
+        ['militaryCategory', 'military_category'],
+        // soldiers_sergeants | officers | other
+        ['militaryComposition', 'military_composition'],
+        ['militaryRank', 'military_rank'],
+        ['militarySpecialtyNumber', 'military_specialty_number'],
+        // fit | limited | unfit | other
+        ['militaryFitness', 'military_fitness'],
+        ['militaryOffice', 'military_office'],
+        ['specialRegistrationNumber', 'special_registration_number'],
+        ['additionalInfo', 'additional_info'],
+        ['cardFilledDate', 'card_filled_date'],
+      ]),
+    ],
+  },
+  {
+    table: 'employee_education',
+    stateKey: 'employeeEducation',
+    route: 'employee-education',
+    selfFilling: true,
+    since: 10,
+    orderBy: 'order_index ASC',
+    columns: [
+      text('employeeId', 'employee_id'),
+      // higher | secondary_vocational | secondary_general | incomplete_secondary | vocational_school
+      text('level', 'level', false),
+      optInt('gradesCompleted', 'grades_completed'),
+      text('institutionName', 'institution_name', false),
+      optInt('graduationYear', 'graduation_year'),
+      // full_time | evening | distance
+      text('studyForm', 'study_form', false),
+      text('specialty', 'specialty', false),
+      text('qualification', 'qualification', false),
+      // diploma | certificate
+      text('documentType', 'document_type', false),
+      text('documentNumber', 'document_number', false),
+      text('documentDate', 'document_date', false),
+      bool('isMain', 'is_main'),
+      text('note', 'note', false),
+      int('orderIndex', 'order_index'),
+    ],
+  },
+  {
+    table: 'employee_family_members',
+    stateKey: 'employeeFamily',
+    route: 'employee-family',
+    selfFilling: true,
+    since: 10,
+    orderBy: 'order_index ASC',
+    columns: [
+      text('employeeId', 'employee_id'),
+      // spouse_wife | spouse_husband | son | daughter | father | mother | other
+      text('relation', 'relation'),
+      text('fullName', 'full_name'),
+      optInt('birthYear', 'birth_year'),
+      text('birthDate', 'birth_date', false),
+      int('orderIndex', 'order_index'),
+    ],
+  },
 ];
 
 export const ENTITY_BY_TABLE = new Map(ENTITIES.map((e) => [e.table, e]));
@@ -289,6 +408,9 @@ export const TABLES = {
   kbArticles: 'kb_articles',
   staffingRevisions: 'staffing_revisions',
   reviewCycles: 'review_cycles',
+  employeeCards: 'employee_cards',
+  employeeEducation: 'employee_education',
+  employeeFamily: 'employee_family_members',
 } as const;
 
 /** DDL таблицы. Один источник для обеих схем. */
@@ -323,19 +445,26 @@ export function rowToObject(entity: EntityDef, row: any): any {
     const raw = row[c.column];
     if (c.kind === 'bool') out[c.field] = Boolean(raw);
     else if (c.kind === 'number') out[c.field] = Number(raw ?? 0);
+    else if (c.kind === 'optNumber') out[c.field] = raw === null || raw === undefined ? undefined : Number(raw);
+    else if (c.kind === 'optBool') out[c.field] = raw === null || raw === undefined ? undefined : Boolean(raw);
     else out[c.field] = raw ?? undefined;
   }
   return out;
 }
 
+/** Значение поля приложения -> значение колонки. */
+export function columnValue(c: ColumnDef, value: any): any {
+  const missing = value === undefined || value === null || value === '';
+  if (c.kind === 'bool') return value ? 1 : 0;
+  if (c.kind === 'number') return value ?? 0;
+  if (c.kind === 'optNumber') return missing ? null : Number(value);
+  if (c.kind === 'optBool') return missing ? null : (value ? 1 : 0);
+  return value ?? null;
+}
+
 /** Объект приложения -> значения для INSERT/UPDATE в порядке entity.columns. */
 export function objectToValues(entity: EntityDef, obj: any): any[] {
-  return entity.columns.map((c) => {
-    const value = obj[c.field];
-    if (c.kind === 'bool') return value ? 1 : 0;
-    if (c.kind === 'number') return value ?? 0;
-    return value ?? null;
-  });
+  return entity.columns.map((c) => columnValue(c, obj[c.field]));
 }
 
 export function insertSql(entity: EntityDef): string {
@@ -358,6 +487,7 @@ export function updateSql(entity: EntityDef, patch: any): { sql: string; values:
   const values = touched.map((c) => {
     const value = patch[c.field];
     if (c.kind === 'bool') return value ? 1 : 0;
+    if (c.kind === 'optNumber' || c.kind === 'optBool') return columnValue(c, value);
     return value;
   });
   return { sql: `UPDATE ${entity.table} SET ${assignments} WHERE id = ?`, values };

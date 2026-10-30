@@ -10,7 +10,9 @@ import db, { RESETTABLE_TABLES } from './src/db/sqlite';
 import { ENTITIES, ENTITY_BY_TABLE, AUDIT_TABLE, BACKUP_TABLES, insertSql, selectSql, updateSql, rowToObject, objectToValues } from './src/data/entities';
 import { employeePatchFor, employeeUpdate, movementError, movementRecord } from './src/data/movements';
 import { demoCleanupStatements } from './src/data/demo';
-import { employeeErrors, departmentNameError, parentError, positionErrors, hasErrors, templateError } from './src/lib/validation';
+import { employeeErrors, cardErrors, departmentNameError, parentError, positionErrors, hasErrors, templateError } from './src/lib/validation';
+import { cardDeleteStatements, cardStatements, normalizeCardPayload } from './src/data/employeeCard';
+import type { CardStatement } from './src/data/employeeCard';
 
 export const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -503,18 +505,39 @@ const withEmployeeDefaults = (e: any) => ({
   dismissalDate: e.dismissalDate || null,
 });
 
+/**
+ * Личная карточка (Т-2) из тела запроса: null — форма её не присылала,
+ * иначе нормализованная карточка или ошибки по полям.
+ */
+function cardFromBody(body: any, birthDate?: string | null): { card: ReturnType<typeof normalizeCardPayload> | null; errors?: Record<string, string> } {
+  if (!body?.card || typeof body.card !== 'object') return { card: null };
+  const card = normalizeCardPayload(body.card);
+  const errors = cardErrors(card, birthDate);
+  return hasErrors(errors) ? { card: null, errors } : { card };
+}
+
+const runStatements = (statements: CardStatement[]) => {
+  for (const { sql, params } of statements) db.prepare(sql).run(...params);
+};
+
 const employeeParams = (id: string, e: any) => [
   id, String(e.fullName).trim(), String(e.position).trim(), String(e.department).trim(), e.status, e.hireDate,
   e.tabNumber, e.birthDate, e.paymentType, Number(e.salary), Number(e.rate), e.dismissalDate,
 ];
 
 app.post('/api/employees', (req, res) => {
-  const employee = withEmployeeDefaults(req.body ?? {});
+  const { card: _card, ...body } = req.body ?? {};
+  const employee = withEmployeeDefaults(body);
   const errors = employeeErrors(employee);
   if (hasErrors(errors)) return fail(res, 400, 'emp.validation', 'Проверьте заполнение карточки', { fields: errors });
+  const card = cardFromBody(req.body, employee.birthDate);
+  if (card.errors) return fail(res, 400, 'card.validation', 'Проверьте заполнение личной карточки', { fields: card.errors });
 
   const newId = employee.id || makeId();
-  insertEmployee().run(...employeeParams(newId, employee));
+  db.transaction(() => {
+    insertEmployee().run(...employeeParams(newId, employee));
+    if (card.card) runStatements(cardStatements(newId, card.card));
+  })();
   audit('create', 'employees', newId, employee.fullName);
   res.json({ id: newId });
 });
@@ -553,20 +576,30 @@ app.put('/api/employees/:id', (req, res) => {
   const row = db.prepare('SELECT * FROM employees WHERE id = ?').get(req.params.id);
   if (!row) return fail(res, 404, 'emp.notFound', 'Сотрудник не найден');
 
-  const merged = withEmployeeDefaults({ ...employeeFromRow(row), ...req.body });
+  const { card: _card, ...body } = req.body ?? {};
+  const merged = withEmployeeDefaults({ ...employeeFromRow(row), ...body });
   const errors = employeeErrors(merged);
   if (hasErrors(errors)) return fail(res, 400, 'emp.validation', 'Проверьте заполнение карточки', { fields: errors });
+  const card = cardFromBody(req.body, merged.birthDate);
+  if (card.errors) return fail(res, 400, 'card.validation', 'Проверьте заполнение личной карточки', { fields: card.errors });
 
   const [, ...values] = employeeParams(req.params.id, merged);
-  db.prepare('UPDATE employees SET full_name = ?, position = ?, department = ?, status = ?, hire_date = ?, tab_number = ?, birth_date = ?, payment_type = ?, salary = ?, rate = ?, dismissal_date = ? WHERE id = ?')
-    .run(...values, req.params.id);
+  db.transaction(() => {
+    db.prepare('UPDATE employees SET full_name = ?, position = ?, department = ?, status = ?, hire_date = ?, tab_number = ?, birth_date = ?, payment_type = ?, salary = ?, rate = ?, dismissal_date = ? WHERE id = ?')
+      .run(...values, req.params.id);
+    if (card.card) runStatements(cardStatements(req.params.id, card.card));
+  })();
   audit('update', 'employees', req.params.id, merged.fullName);
   res.json({ success: true });
 });
 
 app.delete('/api/employees/:id', (req, res) => {
   const row = db.prepare('SELECT full_name FROM employees WHERE id = ?').get(req.params.id) as { full_name: string } | undefined;
-  db.prepare('DELETE FROM employees WHERE id = ?').run(req.params.id);
+  // Личная карточка уходит вместе с сотрудником.
+  db.transaction(() => {
+    runStatements(cardDeleteStatements(req.params.id));
+    db.prepare('DELETE FROM employees WHERE id = ?').run(req.params.id);
+  })();
   audit('delete', 'employees', req.params.id, row?.full_name ?? null);
   res.json({ success: true });
 });
