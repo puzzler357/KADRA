@@ -188,6 +188,8 @@ export const en = {
       daysUnit: "days"
     },
     employees: {
+      archivedLink: "Dismissed employees — in the archive ({{count}})",
+      activeOnlyHint: "Only current employees are listed.",
       importSkippedHint: "Fix these rows in the file and import it again — remove the rows that were already added. For a detailed check and duplicate search use the wizard in «Settings → Import / export».",
       importSkipped: "Rows skipped because of errors: {{n}}",
       importResultTitle: "Import result",
@@ -263,7 +265,8 @@ export const en = {
         menu: "Actions: {{name}}",
         t2Card: "Personal record card (T-2)",
         genDoc: "Generate document",
-        deleteConfirm: "Delete employee {{name}} together with the personal record card (T-2)? It cannot be restored.\n\nIf the employee has left or moved to another position, do not delete them — record the dismissal or transfer in “HR movements”: the card stays in the database and can be corrected and printed at any time."
+        deleteLocked: "Cannot be deleted: there is a personal record card or HR operations",
+        deleteConfirm: "Delete employee {{name}}? This cannot be undone.\n\nDelete only records created by mistake. If the employee has left, record the dismissal in “HR movements”: they will move to “Archive → Dismissed employees”."
       },
       doc: {
         title: "Generate document",
@@ -657,6 +660,53 @@ export const en = {
       upcoming: "Upcoming events"
     },
     archive: {
+      tabs: {
+        payroll: "Monthly payroll",
+        dismissed: "Dismissed employees",
+        cards: "Personal record cards",
+      },
+      dismissed: {
+        subtitle: "Employees with the “Dismissed” status. Their personal record cards, history and documents are kept and can be printed at any time.",
+        empty: "There are no dismissed employees.",
+        noMatch: "Nobody matches the filter.",
+        colReason: "Reason for dismissal",
+        colDismissed: "Dismissed",
+        colHired: "Hired",
+        from: "Dismissed from",
+        to: "to",
+        count: "Found: {{count}}",
+        sheetName: "Dismissed employees",
+      },
+      cards: {
+        subtitle: "Personal record cards (form T-2) of all employees. Cards of dismissed employees are kept in a separate list.",
+        active: "Current ({{count}})",
+        dismissed: "Dismissed ({{count}})",
+        colNumber: "Card No.",
+        colLetter: "Letter",
+        colFilled: "Completed",
+        colState: "State",
+        stateFilled: "Filled in",
+        stateEmpty: "Not filled in",
+        anyState: "Any state",
+        empty: "No cards.",
+        print: "Print T-2",
+        edit: "Open",
+      },
+      filters: {
+        search: "Search by name or personnel number",
+        letter: "Letter",
+        allLetters: "All",
+        sort: "Sort",
+        sortNameAsc: "Name: A → Z",
+        sortNameDesc: "Name: Z → A",
+        sortDismissedDesc: "Dismissal date: newest first",
+        sortDismissedAsc: "Dismissal date: oldest first",
+        sortHiredDesc: "Hire date: newest first",
+        sortHiredAsc: "Hire date: oldest first",
+        sortCardNumber: "Card No.",
+        sortFilledDesc: "Completion date: newest first",
+        reset: "Reset",
+      },
       emptyHint: "The archive is empty. Close a month in «Timesheet» or with «Close a month from the timesheet».",
       addMonthHint: "The totals of the saved timesheet for the chosen month are moved to the archive: department, position, salary by rate and hours worked for everyone employed that month.",
       addMonthDo: "Move to archive",
@@ -1320,6 +1370,8 @@ export const en = {
         bulkShape: "Invalid archive data format",
       },
       emp: {
+        hasCard: "The employee cannot be deleted: their personal record card (T-2) is filled in. If they have left, record the dismissal in “HR movements” — the card stays in the archive.",
+        hasMovements: "The employee cannot be deleted: HR operations have been recorded for them. If they have left, record the dismissal in “HR movements” — the data stays in the archive.",
         rateInvalid: "The rate must be between 0.25 and 2",
         salaryInvalid: "The salary must be a non-negative number",
         paymentInvalid: "Invalid payment type",

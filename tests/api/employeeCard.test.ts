@@ -48,7 +48,7 @@ const rowsOf = async (route: string, employeeId: string) =>
   ((await api('GET', `/api/${route}`)).body as any[]).filter((r) => r.employeeId === employeeId);
 
 describe('личная карточка (Т-2) вместе с сотрудником', () => {
-  it('сохраняется при создании, перезаписывается при правке и удаляется с сотрудником', async () => {
+  it('сохраняется при создании, перезаписывается при правке и не даёт удалить сотрудника', async () => {
     const created = await api('POST', '/api/employees', { ...employee, card });
     expect(created.status).toBe(200);
     const id: string = created.body.id;
@@ -79,10 +79,36 @@ describe('личная карточка (Т-2) вместе с сотрудни�
     expect((await api('PUT', `/api/employees/${id}`, { card: edited })).status).toBe(200);
     expect((await rowsOf('employee-family', id)).map((f) => f.fullName)).toEqual(['Annaýew Merdan']);
 
+    // Заполненная карточка — архивный документ: сотрудник не удаляется.
+    const refused = await api('DELETE', `/api/employees/${id}`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('emp.hasCard');
+    expect((await api('GET', '/api/employees')).body.some((e: any) => e.id === id)).toBe(true);
+    expect(await rowsOf('employee-cards', id)).toHaveLength(1);
+    expect(await rowsOf('employee-family', id)).toHaveLength(1);
+  });
+
+  it('уволенный сохраняет карточку, удалить его нельзя', async () => {
+    const { body } = await api('POST', '/api/employees', employee);
+    const id: string = body.id;
+    const dismissal = await api('POST', '/api/movements/apply', { employeeId: id, type: 'dismissal', date: '2025-01-10', reason: 'по собственному желанию' });
+    expect(dismissal.status).toBe(200);
+    const refused = await api('DELETE', `/api/employees/${id}`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('emp.hasMovements');
+    const saved = (await api('GET', '/api/employees')).body.find((e: any) => e.id === id);
+    expect(saved).toMatchObject({ status: 'dismissed', dismissalDate: '2025-01-10' });
+  });
+
+  it('ошибочно заведённого — без карточки и операций — удалить можно, пустая карточка уходит с ним', async () => {
+    const created = await api('POST', '/api/employees', {
+      ...employee,
+      card: { card: { lastName: 'Annaýew', firstName: 'Aman', alphabetLetter: 'A', homeAddress: 'ş. Baýramaly' }, education: [], family: [] },
+    });
+    const id: string = created.body.id;
+    expect(await rowsOf('employee-cards', id)).toHaveLength(1);
     expect((await api('DELETE', `/api/employees/${id}`)).status).toBe(200);
     expect(await rowsOf('employee-cards', id)).toHaveLength(0);
-    expect(await rowsOf('employee-education', id)).toHaveLength(0);
-    expect(await rowsOf('employee-family', id)).toHaveLength(0);
   });
 
   it('сотрудник сохраняется и без карточки — только с прежними обязательными полями', async () => {

@@ -11,8 +11,55 @@ import { fileStamp, useDates } from '../lib/dates';
 import { useNotify } from '../components/Toasts';
 import Modal, { Field, inputClass, primaryButton, secondaryButton } from '../components/Modal';
 import * as api from '../data';
+import { useSearchParams } from 'react-router-dom';
+import DismissedEmployees from './archive/DismissedEmployees';
+import PersonalCards from './archive/PersonalCards';
 
+const TABS = ['payroll', 'dismissed', 'cards'] as const;
+type Tab = (typeof TABS)[number];
+
+/**
+ * Архив: расчёты по месяцам, уволенные сотрудники и личные карточки.
+ * Вкладка — в адресе (?tab=dismissed), чтобы на неё можно было сослаться
+ * из списка сотрудников.
+ */
 export default function Archive() {
+  const { t } = useTranslation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requested = searchParams.get('tab') as Tab | null;
+  const tab: Tab = requested && TABS.includes(requested) ? requested : 'payroll';
+
+  return (
+    <div className="space-y-6">
+      <div role="tablist" aria-label={t('archive.title')} className="flex flex-wrap gap-2 border-b border-[var(--border-color)] no-print">
+        {TABS.map((key) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setSearchParams(key === 'payroll' ? {} : { tab: key })}
+            className={`px-4 py-2 -mb-px border-b-2 text-sm font-medium transition-colors ${
+              tab === key ? 'border-accent-600 text-accent-700 dark:text-accent-300' : 'border-transparent text-secondary hover:text-primary'
+            }`}
+          >
+            {t(`archive.tabs.${key}`)}
+          </button>
+        ))}
+      </div>
+      {tab === 'payroll' && <PayrollArchive />}
+      {tab !== 'payroll' && (
+        <div className="space-y-4">
+          <h2 className="text-2xl font-bold text-primary">{t(`archive.tabs.${tab}`)}</h2>
+          {tab === 'dismissed' ? <DismissedEmployees /> : <PersonalCards />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Архив расчётов: закрытые месяцы табеля. */
+function PayrollArchive() {
   const { t } = useTranslation();
   const notify = useNotify();
   const dates = useDates();

@@ -24,6 +24,7 @@ import type { ImportRow } from '../lib/employeeExchange';
 import { TableSkeleton } from '../components/States';
 import { useMoney } from '../lib/money';
 import { useDebouncedValue } from '../lib/useDebouncedValue';
+import { Link } from 'react-router-dom';
 import { useDatabaseStore } from '../store/useDatabaseStore';
 import type { Employee, EmployeeCardPayload } from '../store/useDatabaseStore';
 import { useAppStore } from '../store/useAppStore';
@@ -47,7 +48,11 @@ const rateFilterFn: FilterFn<Employee> = (row, columnId, value) => {
 
 export default function Employees() {
   const { t } = useTranslation();
-  const { employees: data, departments, addEmployee, importEmployees, loading } = useDatabaseStore();
+  const { employees: allEmployees, departments, addEmployee, importEmployees, loading } = useDatabaseStore();
+  // Уволенные живут в «Архиве → Уволенные сотрудники»: здесь — только
+  // работающие. Из базы уволенные не исчезают.
+  const data = useMemo(() => allEmployees.filter((e) => e.status !== 'dismissed'), [allEmployees]);
+  const dismissedCount = allEmployees.length - data.length;
   const dateFormat = useAppStore((s) => s.dateFormat);
   const money = useMoney();
   const notify = useNotify();
@@ -249,12 +254,19 @@ export default function Employees() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-semibold tracking-tight">
-          {t('employees.title')}{' '}
-          <span className="text-muted text-lg font-normal">
-            ({filtersActive ? `${shownCount} / ${data.length}` : data.length})
-          </span>
-        </h2>
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight">
+            {t('employees.title')}{' '}
+            <span className="text-muted text-lg font-normal">
+              ({filtersActive ? `${shownCount} / ${data.length}` : data.length})
+            </span>
+          </h2>
+          {dismissedCount > 0 && (
+            <Link to="/archive?tab=dismissed" className="text-sm text-accent-700 dark:text-accent-300 hover:underline">
+              {t('employees.archivedLink', { count: dismissedCount })}
+            </Link>
+          )}
+        </div>
         <div className="flex items-center gap-3">
           <input
             type="file"
@@ -345,7 +357,6 @@ export default function Employees() {
               <option value="active">{t('employees.status.active')}</option>
               <option value="on_leave">{t('employees.status.onLeave')}</option>
               <option value="probation">{t('employees.status.probation')}</option>
-              <option value="dismissed">{t('employees.status.dismissed')}</option>
             </select>
             <select
               aria-label={t('employees.col.rate')}

@@ -188,6 +188,8 @@ export const tk = {
       daysUnit: "gün"
     },
     employees: {
+      archivedLink: "Işden çykan işgärler — arhiwde ({{count}})",
+      activeOnlyHint: "Sanawda diňe işleýän işgärler.",
       importSkippedHint: "Bu setirleri faýlda düzediň we täzeden import ediň — eýýäm goşulanlaryň setirlerini aýyryň. Jikme-jik barlag we gaýtalanmalary gözlemek üçin «Sazlamalar → Import / eksport» ussasyny ulanyň.",
       importSkipped: "Ýalňyşly sebäpli geçilen setirler: {{n}}",
       importResultTitle: "Importyň netijesi",
@@ -263,7 +265,8 @@ export const tk = {
         menu: "Hereketler: {{name}}",
         t2Card: "Şahsy kartoçka (T-2)",
         genDoc: "Resminama döretmek",
-        deleteConfirm: "{{name}} atly işgäri şahsy kartoçkasy (T-2) bilen bilelikde pozmalymy? Ony dikeltmek mümkin bolmaz.\n\nIşgär işden çykan ýa-da başga wezipä geçen bolsa, ony pozmaň — «Kadr hereketleri» bölüminde işden boşatmagy ýa-da geçirmegi resmileşdiriň: kartoçka maglumatlar binýadynda galar, ony islendik wagt düzedip we çap edip bolar."
+        deleteLocked: "Pozmak mümkin däl: şahsy kartoçka ýa-da kadr amallary bar",
+        deleteConfirm: "{{name}} atly işgäri pozmalymy? Muny yzyna gaýtaryp bolmaz.\n\nDiňe ýalňyş girizilen ýazgylary pozuň. Işgär işden çykan bolsa, «Kadr hereketleri» bölüminde işden boşatmagy resmileşdiriň: ol «Arhiw → Işden çykan işgärler» bölümine geçer."
       },
       doc: {
         title: "Resminama döret",
@@ -657,6 +660,53 @@ export const tk = {
       upcoming: "Öňümizdäki wakalar"
     },
     archive: {
+      tabs: {
+        payroll: "Aýlar boýunça hasaplar",
+        dismissed: "Işden çykan işgärler",
+        cards: "Işgärleriň şahsy kartoçkalary",
+      },
+      dismissed: {
+        subtitle: "«Işden çykdy» ýagdaýly işgärler. Olaryň şahsy kartoçkalary, taryhy we resminamalary saklanýar we islendik wagt çap edilýär.",
+        empty: "Işden çykan işgär ýok.",
+        noMatch: "Saýlaw şertlerine gabat gelýän ýok.",
+        colReason: "Işden çykmagyň sebäbi",
+        colDismissed: "Işden çykdy",
+        colHired: "Kabul edildi",
+        from: "Işden çykan senesi",
+        to: "çenli",
+        count: "Tapyldy: {{count}}",
+        sheetName: "Işden çykan işgärler",
+      },
+      cards: {
+        subtitle: "Ähli işgärleriň şahsy kartoçkalary (T-2 forma). Işden çykanlaryň kartoçkalary aýry sanawda saklanýar.",
+        active: "Işleýänler ({{count}})",
+        dismissed: "Işden çykanlar ({{count}})",
+        colNumber: "Kartoçkanyň №",
+        colLetter: "Harp",
+        colFilled: "Doldurlan wagty",
+        colState: "Ýagdaýy",
+        stateFilled: "Doldurylan",
+        stateEmpty: "Doldurylmadyk",
+        anyState: "Islendik ýagdaý",
+        empty: "Kartoçka ýok.",
+        print: "T-2 çap etmek",
+        edit: "Açmak",
+      },
+      filters: {
+        search: "F.A.A. ýa-da tabel belgisi boýunça gözleg",
+        letter: "Harp",
+        allLetters: "Ählisi",
+        sort: "Tertiplemek",
+        sortNameAsc: "F.A.A.: A → Z",
+        sortNameDesc: "F.A.A.: Z → A",
+        sortDismissedDesc: "Işden çykan senesi: ilki täzeler",
+        sortDismissedAsc: "Işden çykan senesi: ilki köneler",
+        sortHiredDesc: "Kabul edilen senesi: ilki täzeler",
+        sortHiredAsc: "Kabul edilen senesi: ilki köneler",
+        sortCardNumber: "Kartoçkanyň №",
+        sortFilledDesc: "Doldurlan senesi: ilki täzeler",
+        reset: "Arassalamak",
+      },
       emptyHint: "Arhiw entek boş. Aýy «Tabelde» ýa-da «Tabelden aýy ýapmak» düwmesi bilen ýapyň.",
       addMonthHint: "Saýlanan aý üçin saklanan tabeliň jemleri arhiwe geçirilýär: şol aýda işlän her bir işgäriň bölümi, wezipesi, stawka boýunça aýlygy we işlän sagatlary.",
       addMonthDo: "Arhiwe geçirmek",
@@ -1320,6 +1370,8 @@ export const tk = {
         bulkShape: "Arhiw maglumatlarynyň formaty nädogry",
       },
       emp: {
+        hasCard: "Işgäri pozup bolmaýar: onuň şahsy kartoçkasy (T-2) doldurylan. Işden çykan bolsa, «Kadr hereketleri» bölüminde işden boşatmagy resmileşdiriň — kartoçka arhiwde saklanar.",
+        hasMovements: "Işgäri pozup bolmaýar: oňa degişli kadr amallary geçirilen. Işden çykan bolsa, «Kadr hereketleri» bölüminde işden boşatmagy resmileşdiriň — maglumatlar arhiwde saklanar.",
         rateInvalid: "Stawka 0,25-den 2-ä çenli bolmaly",
         salaryInvalid: "Aýlyk otrisatel däl san bolmaly",
         paymentInvalid: "Töleg görnüşi nädogry",

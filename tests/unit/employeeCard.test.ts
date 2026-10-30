@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { parsePeriod, periodBetween, toPeriod } from '../../src/lib/period';
 import { alphabetLetterOf, joinFullName, splitFullName } from '../../src/lib/personName';
 import { cardErrors } from '../../src/lib/validation';
-import { normalizeCardPayload } from '../../src/data/employeeCard';
+import { cardHasData, deletionBlocker, normalizeCardPayload } from '../../src/data/employeeCard';
+import { employeeLetter, inRange, lettersOf, makeCollator } from '../../src/lib/archiveLists';
 import { cardDraftFrom, cardPayloadFrom, sectionOfError } from '../../src/lib/cardDraft';
 
 describe('стаж как ISO-период', () => {
@@ -106,5 +107,34 @@ describe('черновик карточки в форме', () => {
     expect(sectionOfError('totalExperience')).toBe('experience');
     expect(sectionOfError('partyJoinYear')).toBe('personal');
     expect(sectionOfError('family.0.fullName')).toBe('family');
+  });
+});
+
+describe('защита от удаления', () => {
+  it('карточка с одними автоматическими полями — не заполнена', () => {
+    expect(cardHasData({ lastName: 'A', firstName: 'B', alphabetLetter: 'A', cardFilledDate: '2020-01-01', homeAddress: 'ş. Baýramaly' })).toBe(false);
+    expect(cardHasData({ lastName: 'A', passportNumber: '123' })).toBe(true);
+    expect(cardHasData({ lastName: 'A' }, 1, 0)).toBe(true);
+    expect(cardHasData(undefined, 0, 1)).toBe(true);
+    expect(cardHasData(undefined)).toBe(false);
+  });
+
+  it('причина отказа — карточка, затем кадровые операции', () => {
+    expect(deletionBlocker({ card: { employee_id: 'e', passport_number: '1' }, education: 0, family: 0, movements: 0 })).toBe('emp.hasCard');
+    expect(deletionBlocker({ card: { employee_id: 'e', last_name: 'A' }, education: 0, family: 0, movements: 2 })).toBe('emp.hasMovements');
+    expect(deletionBlocker({ card: null, education: 0, family: 0, movements: 0 })).toBeNull();
+  });
+});
+
+describe('списки архива', () => {
+  it('буквы по туркменскому алфавиту и отбор по датам', () => {
+    const tk = makeCollator('tk');
+    expect(lettersOf(['Ş', 'A', 'Ç', 'S', 'C', 'A'], tk)).toEqual(['A', 'C', 'Ç', 'S', 'Ş']);
+    expect(employeeLetter({ fullName: 'şirow Serdar' })).toBe('Ş');
+    expect(employeeLetter({ fullName: 'Иванов Иван' }, { alphabetLetter: 'Я' })).toBe('Я');
+    expect(inRange('2024-05-01', '2024-01-01', '')).toBe(true);
+    expect(inRange('2023-05-01', '2024-01-01', '')).toBe(false);
+    expect(inRange('', '', '')).toBe(true);
+    expect(inRange('', '2024-01-01', '')).toBe(false);
   });
 });

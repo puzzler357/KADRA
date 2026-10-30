@@ -15,7 +15,7 @@ import {
 import { employeePatchFor, employeeUpdate, movementError, movementRecord } from './movements';
 import { demoCleanupStatements } from './demo';
 import { cardErrors, departmentNameError, employeeErrors, hasErrors, parentError, positionErrors, templateError } from '../lib/validation';
-import { cardDeleteStatements, cardStatements, normalizeCardPayload } from './employeeCard';
+import { DELETE_GUARD_SQL, cardDeleteStatements, cardStatements, deletionBlocker, normalizeCardPayload } from './employeeCard';
 import { apiError } from './errors';
 import { shellDb, isReadOnlyError } from './shellDb';
 import type { ShellDb, SqlStatement } from './shellDb';
@@ -129,11 +129,20 @@ export async function updateEmployeeRow(id: string, patch: Partial<Employee>, ca
     auditStatement('update', 'employees', id, e.fullName ?? null),
   ]);
 }
-// Личная карточка уходит вместе с сотрудником: паспортные данные человека,
-// которого в базе больше нет, хранить незачем.
+// Сотрудник с заполненной личной карточкой или кадровыми операциями не
+// удаляется — только увольняется (см. deletionBlocker). Пустая карточка
+// (только ФИО по частям) уходит вместе с ошибочно заведённой записью.
 export async function deleteEmployeeRow(id: string): Promise<void> {
   const db = await getDb();
   const rows = await db.select<{ full_name: string }[]>('SELECT full_name FROM employees WHERE id = ?', [id]);
+  const count = async (sql: string) => (await db.select<{ c: number }[]>(sql, [id]))[0]?.c ?? 0;
+  const blocker = deletionBlocker({
+    card: (await db.select<Record<string, unknown>[]>(DELETE_GUARD_SQL.card, [id]))[0],
+    education: await count(DELETE_GUARD_SQL.education),
+    family: await count(DELETE_GUARD_SQL.family),
+    movements: await count(DELETE_GUARD_SQL.movements),
+  });
+  if (blocker) throw apiError(blocker, 'Сотрудника нельзя удалить: есть личная карточка или кадровые операции');
   await db.transaction([
     ...cardDeleteStatements(id),
     { sql: 'DELETE FROM employees WHERE id = ?', params: [id] },

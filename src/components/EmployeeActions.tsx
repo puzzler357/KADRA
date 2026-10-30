@@ -7,6 +7,7 @@ import EmployeeForm from './EmployeeForm';
 import EmployeeHistory from './EmployeeHistory';
 import { PrintPortal, TemplateDocument, useTemplateValues } from './TemplateDocument';
 import { isT2Template, templateDisplayName } from '../lib/templateBlocks';
+import { deletionBlocker } from '../data/employeeCard';
 import { clickable } from '../lib/a11y';
 import { useNotify } from './Toasts';
 
@@ -19,7 +20,15 @@ export default function EmployeeActions({ employee }: { employee: Employee }) {
   const notify = useNotify();
   const navigate = useNavigate();
 
-  const { deleteEmployee, updateEmployee, templates } = useDatabaseStore();
+  const { deleteEmployee, updateEmployee, templates, employeeCards, employeeEducation, employeeFamily, movements } = useDatabaseStore();
+  // Те же правила, что у слоя данных: с заполненной личной карточкой или
+  // кадровыми операциями сотрудник не удаляется, только увольняется.
+  const deleteBlocker = deletionBlocker({
+    card: employeeCards.find((c) => c.employeeId === employee.id) as Record<string, unknown> | undefined,
+    education: employeeEducation.filter((r) => r.employeeId === employee.id).length,
+    family: employeeFamily.filter((r) => r.employeeId === employee.id).length,
+    movements: movements.filter((m) => m.employeeId === employee.id).length,
+  });
 
   const toggleDropdown = () => setIsOpen(!isOpen);
 
@@ -71,7 +80,7 @@ export default function EmployeeActions({ employee }: { employee: Employee }) {
       {isOpen && (
         <>
           <div className="fixed inset-0 z-10" {...clickable(() => setIsOpen(false), t('common.close'))} />
-          <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-slate-900 border border-[var(--border-color)] rounded-xl shadow-lg z-20 py-1 overflow-hidden">
+          <div className="absolute right-0 mt-2 w-64 bg-white dark:bg-slate-900 border border-[var(--border-color)] rounded-xl shadow-lg z-20 py-1 overflow-hidden">
             <button 
               className="w-full text-left px-4 py-2 text-sm text-secondary dark:text-slate-300 hover:bg-surface-hover dark:hover:bg-slate-800 flex items-center gap-2"
               onClick={() => { setIsEditOpen(true); setIsOpen(false); }}
@@ -102,11 +111,16 @@ export default function EmployeeActions({ employee }: { employee: Employee }) {
             </button>
             <div className="border-t border-[var(--border-color)] my-1"></div>
             <button
-              className="w-full text-left px-4 py-2 text-sm text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/20 flex items-center gap-2"
+              className="w-full text-left px-4 py-2 text-sm text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/20 flex items-start gap-2 disabled:opacity-60 disabled:hover:bg-transparent disabled:cursor-not-allowed"
               onClick={handleDelete}
+              disabled={Boolean(deleteBlocker)}
+              title={deleteBlocker ? t(`errors.${deleteBlocker}`) : undefined}
             >
-              <Trash className="w-4 h-4" />
-              {t('common.delete')}
+              <Trash className="w-4 h-4 mt-0.5 shrink-0" />
+              <span>
+                {t('common.delete')}
+                {deleteBlocker && <span className="block text-xs text-muted">{t('employees.actions.deleteLocked')}</span>}
+              </span>
             </button>
           </div>
         </>

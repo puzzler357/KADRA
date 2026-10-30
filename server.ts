@@ -11,7 +11,7 @@ import { ENTITIES, ENTITY_BY_TABLE, AUDIT_TABLE, BACKUP_TABLES, insertSql, selec
 import { employeePatchFor, employeeUpdate, movementError, movementRecord } from './src/data/movements';
 import { demoCleanupStatements } from './src/data/demo';
 import { employeeErrors, cardErrors, departmentNameError, parentError, positionErrors, hasErrors, templateError } from './src/lib/validation';
-import { cardDeleteStatements, cardStatements, normalizeCardPayload } from './src/data/employeeCard';
+import { DELETE_GUARD_SQL, cardDeleteStatements, cardStatements, deletionBlocker, normalizeCardPayload } from './src/data/employeeCard';
 import type { CardStatement } from './src/data/employeeCard';
 
 export const app = express();
@@ -595,7 +595,17 @@ app.put('/api/employees/:id', (req, res) => {
 
 app.delete('/api/employees/:id', (req, res) => {
   const row = db.prepare('SELECT full_name FROM employees WHERE id = ?').get(req.params.id) as { full_name: string } | undefined;
-  // Личная карточка уходит вместе с сотрудником.
+  // Сотрудник с заполненной личной карточкой или кадровыми операциями не
+  // удаляется — только увольняется (см. deletionBlocker).
+  const count = (sql: string) => (db.prepare(sql).get(req.params.id) as { c: number }).c;
+  const blocker = deletionBlocker({
+    card: db.prepare(DELETE_GUARD_SQL.card).get(req.params.id) as Record<string, unknown> | undefined,
+    education: count(DELETE_GUARD_SQL.education),
+    family: count(DELETE_GUARD_SQL.family),
+    movements: count(DELETE_GUARD_SQL.movements),
+  });
+  if (blocker) return fail(res, 409, blocker, 'Сотрудника нельзя удалить: есть личная карточка или кадровые операции');
+  // Пустая карточка (только ФИО по частям) уходит вместе с сотрудником.
   db.transaction(() => {
     runStatements(cardDeleteStatements(req.params.id));
     db.prepare('DELETE FROM employees WHERE id = ?').run(req.params.id);
