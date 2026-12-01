@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -9,13 +9,14 @@ import { useDatabaseStore } from '../store/useDatabaseStore';
 import type { Employee, EmployeeCardPayload } from '../store/useDatabaseStore';
 import { useAppStore } from '../store/useAppStore';
 import { positionStats } from '../lib/staffing';
-import { RATE_OPTIONS, cardErrors, hasErrors } from '../lib/validation';
+import { RATE_OPTIONS, cardErrors, hasErrors, hireYearInRange } from '../lib/validation';
 import { localDateISO } from '../lib/dates';
 import { cardDraftFrom, cardPayloadFrom, sectionOfError } from '../lib/cardDraft';
 import type { CardDraft } from '../lib/cardDraft';
 import { joinFullName, splitFullName, alphabetLetterOf } from '../lib/personName';
 import type { NameParts } from '../lib/personName';
 import { isApiError } from '../data/errors';
+import { useNotify } from './Toasts';
 import EmployeeCardSections, { FormSection, fieldClass, useOpenSections } from './EmployeeCardSections';
 
 const STATUSES = ['active', 'on_leave', 'probation', 'dismissed'] as const;
@@ -57,8 +58,19 @@ const field = fieldClass;
  * или у карточки старое значение, которого в нём нет, поле остаётся
  * свободным — данные не теряются.
  */
+// Поля type="date": если набрать несуществующий день (31.02), браузер
+// отдаёт пустое значение, и проверка видела «не заполнено». Такое поле
+// отмечено validity.badInput — по нему показываем «некорректная дата».
+const DATE_FIELDS = ['hireDate', 'dismissalDate', 'birthDate'] as const;
+type DateField = typeof DATE_FIELDS[number];
+const badDateFields = (): DateField[] => DATE_FIELDS.filter((name) => {
+  const input = document.getElementById(`emp-${name}`) as HTMLInputElement | null;
+  return Boolean(input?.validity.badInput);
+});
+
 export default function EmployeeForm({ initialData, onClose, onSubmit }: EmployeeFormProps) {
   const { t } = useTranslation();
+  const notify = useNotify();
   const { departments, positions, employees, employeeCards, employeeEducation, employeeFamily } = useDatabaseStore();
   const orgDefaultAddress = useAppStore((s) => s.orgDefaultAddress);
   const [formError, setFormError] = useState('');
@@ -94,9 +106,20 @@ export default function EmployeeForm({ initialData, onClose, onSubmit }: Employe
     if (v.status === 'dismissed' && v.dismissalDate && v.hireDate && v.dismissalDate < v.hireDate) {
       ctx.addIssue({ code: 'custom', path: ['dismissalDate'], message: t('errors.emp.dismissalBeforeHire') });
     }
+    if (v.hireDate && !hireYearInRange(v.hireDate)) {
+      ctx.addIssue({ code: 'custom', path: ['hireDate'], message: t('errors.emp.hireDateRange') });
+    }
+    // Дата рождения не может быть в будущем и позже даты приёма.
+    if (v.birthDate) {
+      if (v.birthDate > localDateISO()) {
+        ctx.addIssue({ code: 'custom', path: ['birthDate'], message: t('errors.emp.birthDateFuture') });
+      } else if (v.hireDate && v.hireDate < v.birthDate) {
+        ctx.addIssue({ code: 'custom', path: ['birthDate'], message: t('errors.emp.hireBeforeBirth') });
+      }
+    }
   }), [t]);
 
-  const { register, handleSubmit, watch, setValue, getValues, formState: { errors, isSubmitting } } = useForm<EmployeeFormValues>({
+  const { register, handleSubmit, watch, setValue, getValues, setError, formState: { errors, isSubmitting, isDirty } } = useForm<EmployeeFormValues>({
     resolver: zodResolver(schema) as any,
     defaultValues: {
       fullName: initialData?.fullName ?? '',
@@ -188,8 +211,31 @@ export default function EmployeeForm({ initialData, onClose, onSubmit }: Employe
     if (pos && pos.salary > 0 && !Number(getValues('salary'))) setValue('salary', pos.salary);
   };
 
+  // Несуществующая дата важнее «не заполнено»: сообщение ставится поверх
+  // ошибок схемы. Возвращает true, если такие поля есть.
+  const flagBadDates = (): boolean => {
+    const bad = badDateFields();
+    for (const name of bad) {
+      setError(name, { type: 'badInput', message: t('employees.form.validation.dateInvalid') });
+    }
+    if (bad.length > 0) sections.reveal(['main']);
+    return bad.length > 0;
+  };
+
+  // Черновик личной карточки на момент открытия: по нему видно, правил ли
+  // пользователь разделы Т-2.
+  const initialDraft = useRef(JSON.stringify(draft));
+  const draftChanged = () => JSON.stringify(draft) !== initialDraft.current;
+
+  // «Отмена», крестик и щелчок мимо формы не теряют введённое молча.
+  const requestClose = async () => {
+    if ((isDirty || draftChanged()) && !(await notify.confirm(t('employees.form.discardConfirm')))) return;
+    onClose();
+  };
+
   const submit = async (values: EmployeeFormValues) => {
     setFormError('');
+    if (flagBadDates()) return;
     const card = cardPayloadFrom(draft);
     const problems = cardErrors(card, values.birthDate);
     setCardFieldErrors(problems);
@@ -233,17 +279,20 @@ export default function EmployeeForm({ initialData, onClose, onSubmit }: Employe
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden flex justify-end">
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity" {...clickable(onClose, t('common.close'))} />
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity" {...clickable(() => void requestClose(), t('common.close'))} />
 
       <div role="dialog" aria-modal="true" aria-labelledby="employee-form-title" className="relative w-full max-w-xl bg-[var(--sidebar-bg)] border-l border-[var(--border-color)] h-full flex flex-col shadow-2xl animate-in slide-in-from-right duration-300">
         <div className="flex items-center justify-between p-6 border-b border-[var(--border-color)]">
           <h2 id="employee-form-title" className="text-xl font-semibold tracking-tight">{initialData ? t('employees.form.editTitle') : t('employees.form.newTitle')}</h2>
-          <button onClick={onClose} aria-label={t('common.close')} className="p-2 rounded-xl hover:bg-surface-hover text-muted transition-colors">
+          <button onClick={() => void requestClose()} aria-label={t('common.close')} className="p-2 rounded-xl hover:bg-surface-hover text-muted transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form id="employee-form" onSubmit={handleSubmit(submit, (problems) => sections.reveal(Object.keys(problems).length > 0 ? ['main'] : []))} className="flex-1 overflow-y-auto p-6 space-y-3" noValidate>
+        <form id="employee-form" onSubmit={handleSubmit(submit, (problems) => {
+          flagBadDates();
+          sections.reveal(Object.keys(problems).length > 0 ? ['main'] : []);
+        })} className="flex-1 overflow-y-auto p-6 space-y-3" noValidate>
           <FormSection id="card-section-main" title={t('card.sections.main')} open={sections.open.has('main')} onToggle={() => sections.toggle('main')} hasErrors={Object.keys(errors).length > 0}>
           <div>
             <label htmlFor="emp-fullName" className="block text-sm font-medium mb-2">{t('employees.col.fullName')} *</label>
@@ -346,7 +395,8 @@ export default function EmployeeForm({ initialData, onClose, onSubmit }: Employe
 
           <div>
             <label htmlFor="emp-birthDate" className="block text-sm font-medium mb-2">{t('employees.form.birthDate')}</label>
-            <input id="emp-birthDate" type="date" {...register('birthDate')} className={field} />
+            <input id="emp-birthDate" type="date" max={localDateISO()} {...register('birthDate')} aria-invalid={Boolean(error('birthDate'))} className={field} />
+            {errorLine('birthDate')}
           </div>
 
           <div className="space-y-4 pt-2">
@@ -392,7 +442,7 @@ export default function EmployeeForm({ initialData, onClose, onSubmit }: Employe
         </form>
 
         <div className="p-6 border-t border-[var(--border-color)] flex gap-3 bg-surface-2">
-          <button type="button" onClick={onClose} className="flex-1 px-4 py-2 border border-[var(--border-color)] rounded-xl font-medium hover:bg-surface-hover transition-colors">
+          <button type="button" onClick={() => void requestClose()} className="flex-1 px-4 py-2 border border-[var(--border-color)] rounded-xl font-medium hover:bg-surface-hover transition-colors">
             {t('common.cancel')}
           </button>
           <button

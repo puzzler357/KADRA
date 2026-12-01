@@ -200,7 +200,10 @@ export default function TimeOff() {
               aria-label={t('timeoff.employee')}
               value={balanceTarget}
               onChange={(e) => setBalanceEmployeeId(e.target.value)}
-              className="bg-app border border-line rounded-xl px-3 py-2 text-sm text-primary max-w-[16rem]"
+              // Длинное ФИО в узком поле обрезалось без многоточия: поле шире,
+              // а полное имя — во всплывающей подсказке.
+              title={staff.find((emp) => emp.id === balanceTarget)?.fullName}
+              className="bg-app border border-line rounded-xl px-3 py-2 text-sm text-primary min-w-0 w-full sm:w-auto sm:max-w-[24rem] truncate"
             >
               {staff.map(emp => <option key={emp.id} value={emp.id}>{emp.fullName}</option>)}
             </select>

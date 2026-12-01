@@ -16,6 +16,7 @@ import { parsePeriod, periodBetween } from './period';
 import type { Period } from './period';
 import { splitFullName } from './personName';
 import { isIsoDate } from './validation';
+import { isAutoHire } from '../data/movements';
 
 export type DocLang = 'tk' | 'ru' | 'en';
 export const DOC_LANGS: DocLang[] = ['tk', 'ru', 'en'];
@@ -173,7 +174,8 @@ export function appointmentRows(src: Pick<T2Source, 'employee' | 'movements' | '
     .sort((a, b) => a.date.localeCompare(b.date));
 
   const salary = (amount: number | undefined) => (amount && amount > 0 ? money(amount) : '');
-  const basis = (m: Movement) => (m.orderNo ? t('t2.orderBasis', { no: m.orderNo }) : m.reason ?? '');
+  // У приёма, заведённого вместе с карточкой, приказа нет — графа остаётся пустой.
+  const basis = (m: Movement) => (m.orderNo ? t('t2.orderBasis', { no: m.orderNo }) : isAutoHire(m) ? '' : m.reason ?? '');
 
   const rows: T2Appointment[] = own.map((m) => ({
     date: numericDate(m.date),
@@ -259,7 +261,9 @@ export function buildT2Data(src: T2Source): T2Data {
 
   return {
     orgName: src.orgName,
-    cardNumber: c?.personalCardNumber ?? '',
+    // Отдельный номер карточки заводят не везде; без него в бланк идёт
+    // табельный номер, а не пустая графа.
+    cardNumber: c?.personalCardNumber || employee.tabNumber || '',
     sex: gender ? t(`t2.dict.sexShort.${gender}`) : '',
     tabNumber: employee.tabNumber ?? '',
     letter: c?.alphabetLetter ?? '',

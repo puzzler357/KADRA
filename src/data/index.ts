@@ -235,6 +235,10 @@ export const clearDemoData = (): Promise<{ removed: number }> =>
 export const exportBackup = (): Promise<{ version: number; createdAt: string; data: Record<string, unknown[]> }> =>
   isTauri ? tauri.exportBackup() : getJson('/api/backup');
 
+/** Автоматические копии есть только в настольной версии; в веб-режиме — null. */
+export const autoBackupInfo = (): Promise<tauri.AutoBackupInfo | null> =>
+  isTauri ? tauri.autoBackupInfo() : Promise.resolve(null);
+
 export const restoreBackup = (payload: unknown): Promise<{ restored: number; tables: number }> =>
   isTauri ? tauri.restoreBackup(payload) : sendJson('POST', '/api/backup/restore', payload);
 

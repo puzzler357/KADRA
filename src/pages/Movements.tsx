@@ -6,6 +6,7 @@ import { useMoney } from '../lib/money';
 import { useDates, fileStamp } from '../lib/dates';
 import { useDatabaseStore } from '../store/useDatabaseStore';
 import type { Movement, MovementType } from '../store/useDatabaseStore';
+import { movementReasonText } from '../data/movements';
 
 export default function Movements() {
   const { t } = useTranslation();
@@ -51,7 +52,7 @@ export default function Movements() {
       // сломать арифметику в самой таблице.
       [`${t('employees.col.salary')} (${t('movements.was')})`]: m.fromSalary,
       [`${t('employees.col.salary')} (${t('movements.became')})`]: m.toSalary,
-      [t('movements.reason')]: m.reason ?? '',
+      [t('movements.reason')]: movementReasonText(m, t),
     })), `${t('nav.movements')}_${fileStamp()}`, {
       sheetName: t('nav.movements'),
       numberFormats: {
@@ -163,7 +164,7 @@ export default function Movements() {
                     {m.type === 'dismissal' ? money.format(m.fromSalary) : salaryChange(m)}
                   </td>
                   <td className="p-table text-table text-muted">{m.orderNo || '—'}</td>
-                  <td className="p-table text-table text-muted">{m.reason || '—'}</td>
+                  <td className="p-table text-table text-muted">{movementReasonText(m, t) || '—'}</td>
                 </tr>
               ))}
 

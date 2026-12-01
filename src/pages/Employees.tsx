@@ -48,7 +48,7 @@ const rateFilterFn: FilterFn<Employee> = (row, columnId, value) => {
 
 export default function Employees() {
   const { t } = useTranslation();
-  const { employees: allEmployees, departments, addEmployee, importEmployees, loading } = useDatabaseStore();
+  const { employees: allEmployees, departments, addEmployee, updateEmployee, importEmployees, loading } = useDatabaseStore();
   // Уволенные живут в «Архиве → Уволенные сотрудники»: здесь — только
   // работающие. Из базы уволенные не исчезают.
   const data = useMemo(() => allEmployees.filter((e) => e.status !== 'dismissed'), [allEmployees]);
@@ -68,6 +68,9 @@ export default function Employees() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [rateFilter, setRateFilter] = useState<RateFilter>('all');
   const [isFormOpen, setIsFormOpen] = useState(false);
+  // Щелчок по строке открывает карточку сотрудника на редактирование —
+  // то же, что пункт «Редактировать» в меню «⋯».
+  const [editing, setEditing] = useState<Employee | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Опции берём из справочника подразделений, а не из строк сотрудников:
@@ -100,6 +103,13 @@ export default function Employees() {
   const handleAddEmployee = async (newEmployee: Omit<Employee, 'id'>, card: EmployeeCardPayload) => {
     await addEmployee(newEmployee, card);
     setIsFormOpen(false);
+    notify.success(t('employees.saved'));
+  };
+
+  const handleEditEmployee = async (changes: Omit<Employee, 'id'>, card: EmployeeCardPayload) => {
+    if (!editing) return;
+    await updateEmployee(editing.id, changes, card);
+    setEditing(null);
     notify.success(t('employees.saved'));
   };
 
@@ -406,7 +416,20 @@ export default function Employees() {
               {virtualRows.map(virtualRow => {
                 const row = tableRows[virtualRow.index];
                 return (
-                  <tr key={row.id} className="bg-white dark:bg-slate-950 border-b border-[var(--border-color)] hover:bg-surface-hover dark:hover:bg-slate-900 transition-colors">
+                  <tr
+                    key={row.id}
+                    tabIndex={0}
+                    aria-label={t('employees.openCard', { name: row.original.fullName })}
+                    data-testid="employee-row"
+                    onClick={() => setEditing(row.original)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && e.target === e.currentTarget) {
+                        e.preventDefault();
+                        setEditing(row.original);
+                      }
+                    }}
+                    className="bg-white dark:bg-slate-950 border-b border-[var(--border-color)] hover:bg-surface-hover dark:hover:bg-slate-900 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500"
+                  >
                     {row.getVisibleCells().map(cell => (
                       <td key={cell.id} className="p-table text-table">
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -432,6 +455,14 @@ export default function Employees() {
         <EmployeeForm
           onClose={() => setIsFormOpen(false)}
           onSubmit={handleAddEmployee}
+        />
+      )}
+
+      {editing && (
+        <EmployeeForm
+          initialData={editing}
+          onClose={() => setEditing(null)}
+          onSubmit={handleEditEmployee}
         />
       )}
 

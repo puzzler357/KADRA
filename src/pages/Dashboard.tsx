@@ -6,7 +6,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { useDatabaseStore } from '../store/useDatabaseStore';
 import { useMoney } from '../lib/money';
 import { payrollTotal } from '../lib/payroll';
-import { positionStats, staffingSummary } from '../lib/staffing';
+import { employeesOutsideStaffing, positionStats, staffingSummary } from '../lib/staffing';
 import { auditActionLabel, auditEntityLabel } from '../lib/audit';
 import { useDates } from '../lib/dates';
 import { hasDemoRows } from '../data/demo';
@@ -54,10 +54,22 @@ export default function Dashboard() {
   // Вакансии считаются по штатному расписанию — тем же кодом, что и сводка
   // в «Штатном расписании». Раньше здесь стояла формула-заглушка
   // max(N + 4, 10) − N, дававшая 4 при любом штате от шести человек.
-  const vacancies = useMemo(
-    () => staffingSummary(positionStats(positions, employees, departments)).vacant,
+  const staffing = useMemo(
+    () => staffingSummary(positionStats(positions, employees, departments)),
     [positions, employees, departments],
   );
+  const vacancies = staffing.vacant;
+  // Сотрудники без штатной единицы: при пустом расписании карточка не должна
+  // говорить «все ставки заняты».
+  const outsideStaffing = useMemo(
+    () => employeesOutsideStaffing(positions, employees, departments).length,
+    [positions, employees, departments],
+  );
+  const vacancyNote = staffing.total === 0
+    ? t('dashboard.noStaffing')
+    : outsideStaffing > 0
+      ? t('dashboard.outsideStaffing', { count: outsideStaffing })
+      : vacancies > 0 ? t('dashboard.needsAttention') : t('dashboard.noVacancies');
 
   // Недавние события — последние записи журнала аудита. Раньше здесь висели
   // две неизменные строки про «Смирнову А.», не связанные ни с чем.
@@ -125,7 +137,7 @@ export default function Dashboard() {
             <Network className="w-5 h-5 text-amber-500" />
           </div>
           <p className="text-3xl font-semibold tabular-nums text-primary dark:text-primary">{vacancies}</p>
-          <p className="text-sm text-amber-700 dark:text-amber-400 mt-2">{vacancies > 0 ? t('dashboard.needsAttention') : t('dashboard.noVacancies')}</p>
+          <p className="text-sm text-amber-700 dark:text-amber-400 mt-2" data-testid="vacancy-note">{vacancyNote}</p>
         </div>
         
         <div

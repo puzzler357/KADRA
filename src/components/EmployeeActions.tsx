@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { MoreHorizontal, Edit, Trash, FileText, Printer, X, History, IdCard } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -8,14 +9,95 @@ import EmployeeHistory from './EmployeeHistory';
 import { PrintPortal, TemplateDocument, useTemplateValues } from './TemplateDocument';
 import { isT2Template, templateDisplayName } from '../lib/templateBlocks';
 import { deletionBlocker } from '../data/employeeCard';
-import { clickable } from '../lib/a11y';
+import { isAutoHire } from '../data/movements';
 import { useNotify } from './Toasts';
+
+// Ширина меню (w-64) и запас до края окна, в пикселях.
+const MENU_WIDTH = 256;
+const MENU_GAP = 8;
+
+type MenuPosition = { top: number; left: number; maxHeight: number };
+
+// Меню рисуется в document.body с position: fixed. Внутри таблицы
+// (overflow-auto) абсолютное меню обрезалось краем прокрутки, и у последней
+// строки были видны только «Редактировать». Если снизу не хватает места,
+// меню открывается вверх от кнопки.
+function menuPosition(anchor: DOMRect, menuHeight: number): MenuPosition {
+  const viewportH = window.innerHeight;
+  const viewportW = window.innerWidth;
+  const left = Math.min(
+    Math.max(MENU_GAP, anchor.right - MENU_WIDTH),
+    viewportW - MENU_WIDTH - MENU_GAP,
+  );
+  const spaceBelow = viewportH - anchor.bottom - MENU_GAP * 2;
+  const spaceAbove = anchor.top - MENU_GAP * 2;
+  if (menuHeight <= spaceBelow || spaceBelow >= spaceAbove) {
+    return { top: anchor.bottom + MENU_GAP, left, maxHeight: Math.max(spaceBelow, 120) };
+  }
+  const height = Math.min(menuHeight, spaceAbove);
+  return { top: anchor.top - MENU_GAP - height, left, maxHeight: spaceAbove };
+}
 
 export default function EmployeeActions({ employee }: { employee: Employee }) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<MenuPosition | null>(null);
+
+  const closeMenu = useCallback((returnFocus = false) => {
+    setIsOpen(false);
+    setPosition(null);
+    if (returnFocus) buttonRef.current?.focus();
+  }, []);
+
+  const place = useCallback(() => {
+    const anchor = buttonRef.current?.getBoundingClientRect();
+    if (!anchor) return;
+    setPosition(menuPosition(anchor, menuRef.current?.offsetHeight ?? 0));
+  }, []);
+
+  // Позиция считается после отрисовки, когда известна высота меню.
+  useLayoutEffect(() => {
+    if (isOpen) place();
+  }, [isOpen, place]);
+
+  // Escape закрывает меню. Прокрутка и изменение окна сдвигают кнопку:
+  // меню едет за ней, а если строка ушла из видимой области — закрывается.
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeMenu(true);
+      }
+    };
+    const follow = () => {
+      const anchor = buttonRef.current?.getBoundingClientRect();
+      if (!anchor || anchor.bottom < 0 || anchor.top > window.innerHeight) {
+        closeMenu();
+        return;
+      }
+      place();
+    };
+    const onScroll = (event: Event) => {
+      if (menuRef.current && event.target instanceof Node && menuRef.current.contains(event.target)) return;
+      follow();
+    };
+    const onResize = follow;
+    // Фаза перехвата: обёртка строки гасит всплытие, и до document
+    // нажатие иначе не доходит.
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [isOpen, closeMenu, place]);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const notify = useNotify();
   const navigate = useNavigate();
@@ -27,13 +109,13 @@ export default function EmployeeActions({ employee }: { employee: Employee }) {
     card: employeeCards.find((c) => c.employeeId === employee.id) as Record<string, unknown> | undefined,
     education: employeeEducation.filter((r) => r.employeeId === employee.id).length,
     family: employeeFamily.filter((r) => r.employeeId === employee.id).length,
-    movements: movements.filter((m) => m.employeeId === employee.id).length,
+    movements: movements.filter((m) => m.employeeId === employee.id && !isAutoHire(m)).length,
   });
 
-  const toggleDropdown = () => setIsOpen(!isOpen);
+  const toggleDropdown = () => (isOpen ? closeMenu() : setIsOpen(true));
 
   const handleDelete = async () => {
-    setIsOpen(false);
+    closeMenu();
     const ok = await notify.confirm(t('employees.actions.deleteConfirm', { name: employee.fullName }), { danger: true });
     if (!ok) return;
     try {
@@ -47,7 +129,7 @@ export default function EmployeeActions({ employee }: { employee: Employee }) {
   // Личная карточка печатается в любой момент — и у работающего, и у
   // уволенного: генерация открывается сразу с шаблоном Т-2 и сотрудником.
   const openT2 = () => {
-    setIsOpen(false);
+    closeMenu();
     const t2 = templates.find(item => isT2Template(item));
     const query = new URLSearchParams({ employee: employee.id, ...(t2 ? { template: t2.id } : {}) });
     navigate(`/generate?${query}`);
@@ -55,7 +137,7 @@ export default function EmployeeActions({ employee }: { employee: Employee }) {
 
   const openDocModal = () => {
     setIsDocModalOpen(true);
-    setIsOpen(false);
+    closeMenu();
   };
 
   // Ошибка сохранения уходит в форму: она её покажет и не закроется.
@@ -66,8 +148,10 @@ export default function EmployeeActions({ employee }: { employee: Employee }) {
   };
 
   return (
-    <div className="relative">
+    // Щелчок внутри ячейки действий не должен открывать карточку строки.
+    <div className="relative" onClick={(e) => e.stopPropagation()} role="presentation">
       <button
+        ref={buttonRef}
         onClick={toggleDropdown}
         aria-label={t('employees.actions.menu', { name: employee.fullName })}
         aria-haspopup="menu"
@@ -77,18 +161,29 @@ export default function EmployeeActions({ employee }: { employee: Employee }) {
         <MoreHorizontal className="w-5 h-5" />
       </button>
 
-      {isOpen && (
+      {isOpen && createPortal(
         <>
-          <div className="fixed inset-0 z-10" {...clickable(() => setIsOpen(false), t('common.close'))} />
-          <div className="absolute right-0 mt-2 w-64 bg-white dark:bg-slate-900 border border-[var(--border-color)] rounded-xl shadow-lg z-20 py-1 overflow-hidden">
-            <button 
+          {/* Щелчок мимо меню закрывает его; с клавиатуры — Escape. */}
+          <div role="presentation" className="fixed inset-0 z-40" onMouseDown={() => closeMenu()} />
+          <div
+            ref={menuRef}
+            role="menu"
+            data-testid="employee-actions-menu"
+            className="fixed w-64 bg-white dark:bg-slate-900 border border-[var(--border-color)] rounded-xl shadow-lg z-50 py-1 overflow-y-auto"
+            style={position
+              ? { top: position.top, left: position.left, maxHeight: position.maxHeight }
+              : { top: 0, left: 0, visibility: 'hidden' }}
+          >
+            <button
+              role="menuitem"
               className="w-full text-left px-4 py-2 text-sm text-secondary dark:text-slate-300 hover:bg-surface-hover dark:hover:bg-slate-800 flex items-center gap-2"
-              onClick={() => { setIsEditOpen(true); setIsOpen(false); }}
+              onClick={() => { setIsEditOpen(true); closeMenu(); }}
             >
               <Edit className="w-4 h-4" />
               {t('employees.form.editTitle')}
             </button>
             <button
+              role="menuitem"
               className="w-full text-left px-4 py-2 text-sm text-secondary dark:text-slate-300 hover:bg-surface-hover dark:hover:bg-slate-800 flex items-center gap-2"
               onClick={openDocModal}
             >
@@ -96,6 +191,7 @@ export default function EmployeeActions({ employee }: { employee: Employee }) {
               {t('employees.actions.genDoc')}
             </button>
             <button
+              role="menuitem"
               className="w-full text-left px-4 py-2 text-sm text-secondary dark:text-slate-300 hover:bg-surface-hover dark:hover:bg-slate-800 flex items-center gap-2"
               onClick={openT2}
             >
@@ -103,14 +199,16 @@ export default function EmployeeActions({ employee }: { employee: Employee }) {
               {t('employees.actions.t2Card')}
             </button>
             <button
+              role="menuitem"
               className="w-full text-left px-4 py-2 text-sm text-secondary dark:text-slate-300 hover:bg-surface-hover dark:hover:bg-slate-800 flex items-center gap-2"
-              onClick={() => { setIsHistoryOpen(true); setIsOpen(false); }}
+              onClick={() => { setIsHistoryOpen(true); closeMenu(); }}
             >
               <History className="w-4 h-4" />
               {t('movements.history')}
             </button>
             <div className="border-t border-[var(--border-color)] my-1"></div>
             <button
+              role="menuitem"
               className="w-full text-left px-4 py-2 text-sm text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/20 flex items-start gap-2 disabled:opacity-60 disabled:hover:bg-transparent disabled:cursor-not-allowed"
               onClick={handleDelete}
               disabled={Boolean(deleteBlocker)}
@@ -123,7 +221,8 @@ export default function EmployeeActions({ employee }: { employee: Employee }) {
               </span>
             </button>
           </div>
-        </>
+        </>,
+        document.body,
       )}
 
       {isDocModalOpen && (

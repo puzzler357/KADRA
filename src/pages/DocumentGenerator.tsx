@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { FileText, Download, Printer } from 'lucide-react';
@@ -12,6 +12,30 @@ import type { DocLang } from '../lib/t2Data';
 import { useNotify } from '../components/Toasts';
 import { PrintPortal, TemplateDocument, defaultDocLang, useTemplateValues } from '../components/TemplateDocument';
 import type { T2PrintMode } from '../components/T2Card';
+
+// Лист A4 (210 мм ≈ 794 px) с полями предпросмотра. Масштаб подбирается
+// под ширину колонки: при фиксированном 0,85 правый край бланка Т-2
+// уходил за границу и обрезался в окне стандартной ширины.
+const T2_SHEET_PX = 794 + 96;
+
+function useFitZoom(enabled: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [zoom, setZoom] = useState(0.85);
+  useEffect(() => {
+    const el = ref.current;
+    if (!enabled || !el) return;
+    const update = () => {
+      const styles = getComputedStyle(el);
+      const available = el.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight);
+      if (available > 0) setZoom(Math.min(1, Math.max(0.4, available / T2_SHEET_PX)));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [enabled]);
+  return { ref, zoom };
+}
 
 export default function DocumentGenerator() {
   const { t } = useTranslation();
@@ -34,6 +58,7 @@ export default function DocumentGenerator() {
   const template = templates.find(item => item.id === selectedTemplate);
   const employee = employees.find(e => e.id === selectedEmployee);
   const t2 = isT2Template(template);
+  const { ref: fitRef, zoom: fitZoom } = useFitZoom(t2);
   const { values, auto, collections } = useTemplateValues(employee, variables, docLang);
   const t2Options = { lang: docLang, mode: printMode, blank };
   const t2Ready = !t2 || blank || Boolean(employee);
@@ -204,12 +229,14 @@ export default function DocumentGenerator() {
           {template ? (
             <>
               {/* Бланк Т-2 — лист A4 в натуральную величину; в колонке он уменьшен. */}
-              <div className={t2 ? 'overflow-x-auto bg-surface-2 rounded-2xl p-4 no-print' : 'no-print'} style={t2 ? { zoom: 0.85 } : undefined}>
-                <TemplateDocument
-                  template={template} values={values} collections={collections} employee={employee}
-                  t2={{ ...t2Options, preview: true }}
-                  className="p-12 min-h-[842px] shadow-lg rounded-sm"
-                />
+              <div ref={fitRef} className={t2 ? 'overflow-x-auto bg-surface-2 rounded-2xl p-4 no-print' : 'no-print'}>
+                <div style={t2 ? { zoom: fitZoom } : undefined} data-testid="docgen-preview">
+                  <TemplateDocument
+                    template={template} values={values} collections={collections} employee={employee}
+                    t2={{ ...t2Options, preview: true }}
+                    className="p-12 min-h-[842px] shadow-lg rounded-sm"
+                  />
+                </div>
               </div>
               {t2Ready && (
                 <PrintPortal>

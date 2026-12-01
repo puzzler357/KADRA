@@ -12,6 +12,7 @@
 import { ENTITY_BY_TABLE, insertSql, objectToValues, rowToObject } from './entities';
 import type { EmployeeCard, EmployeeCardPayload, EmployeeEducation, EmployeeFamilyMember } from './types';
 import { newId } from '../lib/id';
+import { AUTO_HIRE_REASON } from './movements';
 
 export interface CardStatement {
   sql: string;
@@ -120,7 +121,8 @@ export const DELETE_GUARD_SQL = {
   card: 'SELECT * FROM employee_cards WHERE employee_id = ?',
   education: 'SELECT count(*) AS c FROM employee_education WHERE employee_id = ?',
   family: 'SELECT count(*) AS c FROM employee_family_members WHERE employee_id = ?',
-  movements: 'SELECT count(*) AS c FROM movements WHERE employee_id = ?',
+  // Запись «Приём», созданная вместе с карточкой, удалению не мешает.
+  movements: `SELECT count(*) AS c FROM movements WHERE employee_id = ? AND NOT (type = 'hire' AND reason = '${AUTO_HIRE_REASON}')`,
 } as const;
 
 /**

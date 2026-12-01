@@ -12,7 +12,10 @@ import type {
 import {
   ENTITIES, ENTITY_BY_TABLE, AUDIT_TABLE, BACKUP_TABLES, insertSql, selectSql, updateSql, rowToObject, objectToValues,
 } from './entities';
-import { employeePatchFor, employeeUpdate, movementError, movementRecord } from './movements';
+import {
+  AUTO_HIRE_REASON, DELETE_AUTO_HIRE_SQL, INSERT_AUTO_HIRE_SQL, autoHireMovement, autoHireParams,
+  employeePatchFor, employeeUpdate, movementError, movementRecord,
+} from './movements';
 import { demoCleanupStatements } from './demo';
 import { cardErrors, departmentNameError, employeeErrors, hasErrors, parentError, positionErrors, templateError } from '../lib/validation';
 import { DELETE_GUARD_SQL, cardDeleteStatements, cardStatements, deletionBlocker, normalizeCardPayload } from './employeeCard';
@@ -89,8 +92,10 @@ export async function createEmployee(emp: Omit<Employee, 'id'> & { id?: string }
   assertEmployee(emp);
   const prepared = preparedCard(card, emp.birthDate);
   const id = emp.id || rid();
+  const hire = autoHireMovement(id, emp);
   await db.transaction([
     { sql: INSERT_EMPLOYEE, params: employeeValues(id, emp) },
+    ...(hire ? [{ sql: INSERT_AUTO_HIRE_SQL, params: autoHireParams(hire) }] : []),
     ...(prepared ? cardStatements(id, prepared) : []),
     auditStatement('create', 'employees', id, String(emp.fullName).trim()),
   ]);
@@ -104,8 +109,10 @@ export async function createEmployeesBulk(rows: (Omit<Employee, 'id'> & { id?: s
   if (!Array.isArray(rows)) throw apiError('emp.bulkShape', 'Ожидался массив сотрудников');
   rows.forEach(assertEmployee);
   const ids = rows.map((r) => r.id || rid());
+  const hires = rows.map((row, i) => autoHireMovement(ids[i], row)).filter((m) => m !== null);
   await db.transaction([
     ...rows.map((row, i) => ({ sql: INSERT_EMPLOYEE, params: employeeValues(ids[i], row) })),
+    ...hires.map((m) => ({ sql: INSERT_AUTO_HIRE_SQL, params: autoHireParams(m) })),
     auditStatement('import', 'employees', null, `${ids.length}`),
   ]);
   return { ids };
@@ -145,6 +152,7 @@ export async function deleteEmployeeRow(id: string): Promise<void> {
   if (blocker) throw apiError(blocker, 'Сотрудника нельзя удалить: есть личная карточка или кадровые операции');
   await db.transaction([
     ...cardDeleteStatements(id),
+    { sql: DELETE_AUTO_HIRE_SQL, params: [id, AUTO_HIRE_REASON] },
     { sql: 'DELETE FROM employees WHERE id = ?', params: [id] },
   ]);
   await audit(db, 'delete', 'employees', id, rows[0]?.full_name ?? null);
@@ -730,4 +738,19 @@ export async function resetSystem(adminPassword: string): Promise<void> {
     ...tables.map((table) => ({ sql: `DELETE FROM ${table}` })),
     auditStatement('reset', 'system', null, tables.join(', ')),
   ]);
+}
+
+// ---- Автоматические копии ----
+// Копии делает оболочка (src-tauri/src/db/autobackup.rs); экран только
+// показывает, где они лежат и когда сделана последняя.
+export interface AutoBackupInfo {
+  folder: string;
+  latest: string | null;
+  count: number;
+  keep: number;
+}
+
+export async function autoBackupInfo(): Promise<AutoBackupInfo> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<AutoBackupInfo>('auto_backup_info');
 }

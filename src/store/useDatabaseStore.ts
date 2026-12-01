@@ -6,6 +6,7 @@ import { notifyOutsideReact } from '../components/Toasts';
 import { useLicenseStore } from './useLicenseStore';
 import { ENTITIES, ENTITY_BY_TABLE, TABLES } from '../data/entities';
 import { materializeCard, normalizeCardPayload } from '../data/employeeCard';
+import { autoHireMovement, isAutoHire } from '../data/movements';
 import type {
   Employee, Department, Position, TimesheetRecord, ArchiveRecord, ArchiveFilters, Template,
   Candidate, TimeOffRequest, ChecklistTask, Goal, Review, KbCategory, KbArticle, Movement, AuditEntry, ReportPreset, BackupEntry,
@@ -284,7 +285,13 @@ export const useDatabaseStore = create<DatabaseState & FetchActions & EntityActi
       // id строк разделов назначаются здесь: стор и база должны совпасть.
       const prepared = card ? normalizeCardPayload(card) : undefined;
       const { id } = await api.createEmployee(emp, prepared);
-      set((state) => ({ employees: [...state.employees, { ...emp, id }], ...cardState(state, id, prepared) }));
+      // Слой данных записал и «Приём» в журнал — та же запись появляется в сторе.
+      const hire = autoHireMovement(id, emp);
+      set((state) => ({
+        employees: [...state.employees, { ...emp, id }],
+        ...(hire ? { movements: [hire, ...state.movements] } : {}),
+        ...cardState(state, id, prepared),
+      }));
     },
     // Сначала база, потом стор: при отказе (проверка полей, лицензия) экран
     // не должен показывать правку, которой нет в базе.
@@ -300,7 +307,12 @@ export const useDatabaseStore = create<DatabaseState & FetchActions & EntityActi
     deleteEmployee: async (id) => {
       if (blockedByLicense()) return;
       await api.deleteEmployee(id);
-      set((state) => ({ employees: state.employees.filter((e) => e.id !== id), ...cardState(state, id, null) }));
+      set((state) => ({
+        employees: state.employees.filter((e) => e.id !== id),
+        // Автоматический «Приём» удаляется вместе с карточкой.
+        movements: state.movements.filter((m) => !(m.employeeId === id && isAutoHire(m))),
+        ...cardState(state, id, null),
+      }));
     },
     setEmployees: (emps) => {
       set({ employees: emps });
@@ -312,7 +324,8 @@ export const useDatabaseStore = create<DatabaseState & FetchActions & EntityActi
       // исчезали при первом же fetchAll().
       const { ids } = await api.createEmployeesBulk(rows);
       const created = rows.map((row, i) => ({ ...row, id: ids[i] }));
-      set((state) => ({ employees: [...state.employees, ...created] }));
+      const hires = created.map((e) => autoHireMovement(e.id, e)).filter((m) => m !== null);
+      set((state) => ({ employees: [...state.employees, ...created], movements: [...hires, ...state.movements] }));
       return created.length;
     },
 

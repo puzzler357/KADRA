@@ -4,6 +4,7 @@ import { useMoney } from '../lib/money';
 import { useDatabaseStore } from '../store/useDatabaseStore';
 import type { Employee, Movement } from '../store/useDatabaseStore';
 import { clickable } from '../lib/a11y';
+import { movementReasonText } from '../data/movements';
 
 /**
  * Лента кадровых событий по сотруднику.
@@ -76,7 +77,7 @@ export default function EmployeeHistory({ employee, onClose }: { employee: Emplo
                     {m.type !== 'dismissal' && m.toSalary > 0
                       && change(t('employees.col.salary'), money.format(m.fromSalary), money.format(m.toSalary))}
                     {m.orderNo && <p className="text-xs text-muted">{t('movements.orderNo')}: {m.orderNo}</p>}
-                    {m.reason && <p className="text-xs text-secondary mt-1">{m.reason}</p>}
+                    {m.reason && <p className="text-xs text-secondary mt-1">{movementReasonText(m, t)}</p>}
                   </div>
                 </div>
               ))}

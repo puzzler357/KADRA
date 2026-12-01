@@ -8,7 +8,10 @@ import jwt from 'jsonwebtoken';
 import { createServer as createViteServer } from 'vite';
 import db, { RESETTABLE_TABLES } from './src/db/sqlite';
 import { ENTITIES, ENTITY_BY_TABLE, AUDIT_TABLE, BACKUP_TABLES, insertSql, selectSql, updateSql, rowToObject, objectToValues } from './src/data/entities';
-import { employeePatchFor, employeeUpdate, movementError, movementRecord } from './src/data/movements';
+import {
+  AUTO_HIRE_REASON, DELETE_AUTO_HIRE_SQL, INSERT_AUTO_HIRE_SQL, autoHireMovement, autoHireParams,
+  employeePatchFor, employeeUpdate, movementError, movementRecord,
+} from './src/data/movements';
 import { demoCleanupStatements } from './src/data/demo';
 import { employeeErrors, cardErrors, departmentNameError, parentError, positionErrors, hasErrors, templateError } from './src/lib/validation';
 import { DELETE_GUARD_SQL, cardDeleteStatements, cardStatements, deletionBlocker, normalizeCardPayload } from './src/data/employeeCard';
@@ -534,8 +537,10 @@ app.post('/api/employees', (req, res) => {
   if (card.errors) return fail(res, 400, 'card.validation', 'Проверьте заполнение личной карточки', { fields: card.errors });
 
   const newId = employee.id || makeId();
+  const hire = autoHireMovement(newId, employee);
   db.transaction(() => {
     insertEmployee().run(...employeeParams(newId, employee));
+    if (hire) db.prepare(INSERT_AUTO_HIRE_SQL).run(...autoHireParams(hire));
     if (card.card) runStatements(cardStatements(newId, card.card));
   })();
   audit('create', 'employees', newId, employee.fullName);
@@ -562,6 +567,8 @@ app.post('/api/employees/bulk', (req, res) => {
     for (const e of prepared) {
       const newId = e.id || makeId();
       stmt.run(...employeeParams(newId, e));
+      const hire = autoHireMovement(newId, e);
+      if (hire) db.prepare(INSERT_AUTO_HIRE_SQL).run(...autoHireParams(hire));
       ids.push(newId);
     }
   })();
@@ -608,6 +615,7 @@ app.delete('/api/employees/:id', (req, res) => {
   // Пустая карточка (только ФИО по частям) уходит вместе с сотрудником.
   db.transaction(() => {
     runStatements(cardDeleteStatements(req.params.id));
+    db.prepare(DELETE_AUTO_HIRE_SQL).run(req.params.id, AUTO_HIRE_REASON);
     db.prepare('DELETE FROM employees WHERE id = ?').run(req.params.id);
   })();
   audit('delete', 'employees', req.params.id, row?.full_name ?? null);

@@ -6,7 +6,7 @@ import type { Department, Position, StaffingRevision } from '../store/useDatabas
 import { useAppStore } from '../store/useAppStore';
 import { useMoney } from '../lib/money';
 import { useDates, localDateISO } from '../lib/dates';
-import { positionStats, staffingSummary } from '../lib/staffing';
+import { employeesOutsideStaffing, positionStats, staffingSummary } from '../lib/staffing';
 import { departmentNameError, descendantIds, parentError, positionErrors } from '../lib/validation';
 import { compareSnapshots, makeSnapshot, parseSnapshot, snapshotTotals } from '../lib/staffingRevisions';
 import { clickable } from '../lib/a11y';
@@ -96,6 +96,12 @@ export default function OrgChart() {
     return positionStats(scoped, employees, departments);
   }, [positions, employees, departments, scopeIds]);
   const summary = staffingSummary(stats);
+  const outside = useMemo(() => {
+    const names = scopeIds
+      ? new Set(departments.filter((d) => scopeIds.has(d.id)).map((d) => d.name))
+      : null;
+    return employeesOutsideStaffing(positions, employees, departments, names);
+  }, [positions, employees, departments, scopeIds]);
   const showDepartmentColumn = !current || withChildren;
 
   const toggleCollapsed = (id: string) => setCollapsed((prev) => {
@@ -403,6 +409,19 @@ export default function OrgChart() {
                   </div>
                 )}
               </div>
+
+              {outside.length > 0 && (
+                <div role="status" data-testid="outside-staffing" className="mb-6 p-4 rounded-xl border border-amber-500/40 bg-amber-500/10 text-sm text-amber-900 dark:text-amber-200">
+                  <p className="font-medium">{t('orgchart.outsideTitle', { count: outside.length })}</p>
+                  <p className="mt-1 text-amber-800 dark:text-amber-300">{t('orgchart.outsideHint')}</p>
+                  <ul className="mt-2 space-y-0.5">
+                    {outside.slice(0, 10).map((e) => (
+                      <li key={e.id} className="truncate">{e.fullName} — {e.position || '—'}, {e.department || '—'}</li>
+                    ))}
+                    {outside.length > 10 && <li className="text-muted">{t('orgchart.outsideMore', { count: outside.length - 10 })}</li>}
+                  </ul>
+                </div>
+              )}
 
               <div className="flex items-center justify-between mb-4">
                 <h4 className="text-sm font-medium text-muted uppercase tracking-wider">{t('orgchart.positionsTitle')}</h4>

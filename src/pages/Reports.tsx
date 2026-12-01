@@ -13,6 +13,7 @@ import { turnoverByMonth } from '../lib/turnover';
 import { useDatabaseStore, TABLES } from '../store/useDatabaseStore';
 import type { ReportPreset } from '../store/useDatabaseStore';
 import { useNotify } from '../components/Toasts';
+import { movementReasonText } from '../data/movements';
 
 /** Как показывать и выгружать колонку. Числа уходят в Excel числами. */
 type ColumnKind = 'text' | 'number' | 'money' | 'percent';
@@ -354,7 +355,7 @@ export default function Reports() {
       rows: movements.map(m => ({
         date: dates.date(m.date), type: movementType(m.type), fullName: employeeName(m.employeeId, m.employeeName),
         fromPosition: m.fromPosition ?? '', toPosition: m.toPosition ?? '', fromDepartment: m.fromDepartment ?? '', toDepartment: m.toDepartment ?? '',
-        fromSalary: m.fromSalary, toSalary: m.toSalary, orderNo: m.orderNo ?? '', reason: m.reason ?? '',
+        fromSalary: m.fromSalary, toSalary: m.toSalary, orderNo: m.orderNo ?? '', reason: movementReasonText(m, t),
       })),
     },
     {

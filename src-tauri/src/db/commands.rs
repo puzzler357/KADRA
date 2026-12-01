@@ -71,3 +71,17 @@ pub async fn db_serialize(state: State<'_, DbState>) -> Result<Response, DbError
     let bytes = blocking(&state, |db| db.serialize()).await?;
     Ok(Response::new(bytes))
 }
+
+/// Where the automatic copies are and when the newest was made (Settings).
+#[tauri::command]
+pub async fn auto_backup_info(
+    state: State<'_, DbState>,
+) -> Result<super::autobackup::AutoBackupInfo, DbError> {
+    blocking(&state, |db| {
+        let file = db
+            .path()
+            .ok_or_else(|| DbError::Unavailable("the database has no file".into()))?;
+        Ok(super::autobackup::info(&super::autobackup::folder_for(file)))
+    })
+    .await
+}

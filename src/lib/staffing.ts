@@ -88,3 +88,25 @@ export function staffingSummary(stats: PositionStat[]): StaffingSummary {
 export function staffingFund(positions: Pick<Position, 'maxCount' | 'salary'>[]): number {
   return positions.reduce((sum, p) => sum + (Number(p.maxCount) || 0) * (Number(p.salary) || 0), 0);
 }
+
+/**
+ * Работающие сотрудники, чьей пары «подразделение + должность» нет в
+ * штатном расписании. Они не занимают ни одной штатной единицы, поэтому
+ * сводка «0 единиц, 0 занято» при живом штате выглядела как ошибка.
+ * Обычно это карточки, заведённые до заполнения расписания, или должности,
+ * удалённые из него позже.
+ */
+export function employeesOutsideStaffing(
+  positions: Position[],
+  employees: Employee[],
+  departments: Department[],
+  scopeDepartmentNames?: Set<string> | null,
+): Employee[] {
+  const departmentName = new Map(departments.map((d) => [d.id, d.name]));
+  const known = new Set(positions.map((p) => `${departmentName.get(p.departmentId) ?? ''}\u0000${p.title}`));
+  return employees.filter((e) =>
+    e.status !== 'dismissed'
+    && (!scopeDepartmentNames || scopeDepartmentNames.has(e.department))
+    && !known.has(`${e.department}\u0000${e.position}`),
+  );
+}

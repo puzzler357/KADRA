@@ -233,9 +233,19 @@ export default function Settings() {
   // пользователя, а приложение помнит, что и когда выгружалось.
   const [backupBusy, setBackupBusy] = useState(false);
 
-  // Автоматических копий в программе нет, и обещать их на этом экране было
-  // прямым обманом: человек полагался бы на копии, которых никто не делает.
-  // Вместо обещания — дата последней копии и предупреждение, если она стара.
+  // Ручная копия — файл, который человек уносит на отдельный носитель. Её
+  // дата и предупреждение о возрасте остаются: автоматические копии
+  // (настольная версия, раз в сутки) лежат на том же диске и от его поломки
+  // не спасут.
+  const [autoBackup, setAutoBackup] = useState<Awaited<ReturnType<typeof api.autoBackupInfo>>>(null);
+  useEffect(() => {
+    if (activeTab !== 'backup') return;
+    let alive = true;
+    api.autoBackupInfo()
+      .then((info) => { if (alive) setAutoBackup(info); })
+      .catch((e) => console.error('[Backup] auto backup info', e));
+    return () => { alive = false; };
+  }, [activeTab]);
   const lastBackup = useMemo(
     () => backups.reduce<string | null>((latest, b) => (!latest || b.createdAt > latest ? b.createdAt : latest), null),
     [backups],
@@ -935,6 +945,25 @@ export default function Settings() {
                   </button>
                 </div>
               </div>
+
+              {autoBackup && (
+                <div className="bg-surface-2 border border-line rounded-2xl p-6" data-testid="auto-backup">
+                  <div className="flex items-center gap-2 mb-2">
+                    <ShieldCheck className="w-5 h-5 text-emerald-500" />
+                    <h4 className="text-lg font-medium">{t('settings.backup.autoTitle')}</h4>
+                  </div>
+                  <p className="text-sm text-muted">{t('settings.backup.autoInfo', { keep: autoBackup.keep })}</p>
+                  <p className="text-sm mt-2">
+                    {autoBackup.latest
+                      ? t('settings.backup.autoLatest', { date: dates.dateTime(autoBackup.latest), count: autoBackup.count })
+                      : t('settings.backup.autoNone')}
+                  </p>
+                  <p className="text-sm text-muted mt-2 break-all">
+                    {t('settings.backup.autoFolder')}: <code className="select-all">{autoBackup.folder}</code>
+                  </p>
+                  <p className="text-xs text-muted mt-2">{t('settings.backup.autoRestoreHint')}</p>
+                </div>
+              )}
 
               <div>
                 <div className="flex items-center justify-between mb-4">

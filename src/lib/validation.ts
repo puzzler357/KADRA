@@ -92,6 +92,12 @@ export const PAYMENT_TYPES = ['salary', 'hourly', 'piecework'] as const;
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Сегодняшняя дата по местному времени, ГГГГ-ММ-ДД. */
+function localTodayISO(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 /** Дата в формате ГГГГ-ММ-ДД, существующая в календаре. */
 export function isIsoDate(value: unknown): value is string {
   if (typeof value !== 'string' || !ISO_DATE.test(value)) return false;
@@ -100,18 +106,33 @@ export function isIsoDate(value: unknown): value is string {
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
 }
 
+/** Год приёма — от 1900 до следующего за текущим (приём можно оформить заранее). */
+export function hireYearInRange(hireDate: string, today: string = localTodayISO()): boolean {
+  const year = Number(hireDate.slice(0, 4));
+  return year >= 1900 && year <= Number(today.slice(0, 4)) + 1;
+}
+
 /**
  * Проверка карточки сотрудника целиком. Используется веб-сервером для
  * create/update/bulk и мастером импорта; форма проверяет то же через zod.
  */
-export function employeeErrors(e: Partial<Employee>): Partial<Record<keyof Employee, string>> {
+export function employeeErrors(
+  e: Partial<Employee>,
+  today: string = localTodayISO(),
+): Partial<Record<keyof Employee, string>> {
   const errors: Partial<Record<keyof Employee, string>> = {};
   if (String(e.fullName ?? '').trim().length < 2) errors.fullName = 'emp.nameRequired';
   if (!String(e.position ?? '').trim()) errors.position = 'emp.positionRequired';
   if (!String(e.department ?? '').trim()) errors.department = 'emp.departmentRequired';
   if (!EMPLOYEE_STATUSES.includes(e.status as Employee['status'])) errors.status = 'emp.statusInvalid';
   if (!isIsoDate(e.hireDate)) errors.hireDate = 'emp.hireDateInvalid';
-  if (e.birthDate && !isIsoDate(e.birthDate)) errors.birthDate = 'emp.dateInvalid';
+  // Поле даты принимает и год 22026 — опечатка в году проходила как дата.
+  else if (!hireYearInRange(e.hireDate, today)) errors.hireDate = 'emp.hireDateRange';
+  if (e.birthDate) {
+    if (!isIsoDate(e.birthDate)) errors.birthDate = 'emp.dateInvalid';
+    else if (e.birthDate > today) errors.birthDate = 'emp.birthDateFuture';
+    else if (isIsoDate(e.hireDate) && e.hireDate < e.birthDate) errors.birthDate = 'emp.hireBeforeBirth';
+  }
   if (e.dismissalDate) {
     if (!isIsoDate(e.dismissalDate)) errors.dismissalDate = 'emp.dateInvalid';
     else if (isIsoDate(e.hireDate) && e.dismissalDate < e.hireDate) errors.dismissalDate = 'emp.dismissalBeforeHire';

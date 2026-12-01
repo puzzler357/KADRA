@@ -111,3 +111,53 @@ export function movementRecord<T extends Partial<Movement>>(movement: T, employe
   }
   return record;
 }
+
+// ---- Приём при заведении карточки ----
+// Раньше сотрудник, добавленный в «Сотрудниках» или импортом, в журнале
+// «Движения кадров» не появлялся: приём был только у тех, кого провели
+// операцией. Теперь вместе с карточкой пишется запись «Приём» на дату
+// приёма. Она помечена кодом в поле reason: экраны показывают вместо него
+// «Заведение карточки», а проверка удаления её не считает — ошибочно
+// заведённого сотрудника по-прежнему можно удалить, запись уходит с ним.
+
+/** Код в movements.reason у записи приёма, созданной вместе с карточкой. */
+export const AUTO_HIRE_REASON = '@card-created';
+
+export const isAutoHire = (m: Pick<Movement, 'type' | 'reason'>): boolean =>
+  m.type === 'hire' && m.reason === AUTO_HIRE_REASON;
+
+/** Запись приёма для новой карточки или null, если она не нужна (уволенный при импорте). */
+export function autoHireMovement(
+  employeeId: string,
+  e: Pick<Employee, 'fullName' | 'position' | 'department' | 'salary' | 'status' | 'hireDate'>,
+): Movement | null {
+  if (e.status === 'dismissed' || !isIsoDate(e.hireDate)) return null;
+  return {
+    id: `hire-${employeeId}`,
+    employeeId,
+    type: 'hire',
+    date: e.hireDate,
+    toPosition: String(e.position ?? '').trim(),
+    toDepartment: String(e.department ?? '').trim(),
+    fromSalary: 0,
+    toSalary: Number(e.salary ?? 0) || 0,
+    reason: AUTO_HIRE_REASON,
+    employeeName: String(e.fullName ?? '').trim(),
+  };
+}
+
+export const INSERT_AUTO_HIRE_SQL =
+  'INSERT INTO movements (id, employee_id, type, date, from_position, to_position, from_department, to_department, from_salary, to_salary, order_no, reason, employee_name) VALUES (?, ?, ?, ?, NULL, ?, NULL, ?, ?, ?, NULL, ?, ?)';
+
+export function autoHireParams(m: Movement): unknown[] {
+  return [m.id, m.employeeId, m.type, m.date, m.toPosition ?? null, m.toDepartment ?? null, m.fromSalary, m.toSalary, m.reason ?? null, m.employeeName ?? null];
+}
+
+/** Удаление автоматической записи приёма вместе с карточкой сотрудника. */
+export const DELETE_AUTO_HIRE_SQL = 'DELETE FROM movements WHERE employee_id = ? AND type = \'hire\' AND reason = ?';
+
+/** Основание операции для показа: код автоматического приёма заменяется подписью. */
+export function movementReasonText(m: Pick<Movement, 'type' | 'reason'>, t: (key: string) => string): string {
+  if (isAutoHire(m)) return t('movements.autoHireReason');
+  return m.reason ?? '';
+}
