@@ -1,6 +1,6 @@
 [package]
 name = "kadra"
-version = "0.1.0"
+version = "0.3.1"
 description = "KADRA — локальное однопользовательское кадровое приложение"
 authors = ["KADRA"]
 edition = "2021"
@@ -38,6 +38,11 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 # proxy honoured - offices often have one. No certificate pinning (5.2).
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+# Один экземпляр приложения: второй запуск не открывает ещё одно окно над
+# той же базой SQLite, а поднимает уже открытое (src/lib.rs).
+[target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2"
 
 # The machine side of licensing: MachineGuid and the state copy in the
 # registry, SMBIOS UUID and disk serial through WMI, DPAPI for the device key.

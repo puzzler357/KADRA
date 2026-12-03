@@ -107,9 +107,37 @@ fn start_licensing(
     Ok(manager)
 }
 
+/// Automatic backups (db/autobackup.rs): one check at start-up, then every
+/// few hours while the app runs. A copy is made only when the newest is older
+/// than a day, so restarting the app does not pile them up.
+fn start_auto_backups(database: Arc<db::Database>) {
+    let Some(folder) = database.path().map(db::autobackup::folder_for) else {
+        return;
+    };
+    std::thread::spawn(move || loop {
+        match db::autobackup::run_if_due(&database, &folder, std::time::SystemTime::now()) {
+            Ok(Some(path)) => eprintln!("[Backup] saved {}", path.display()),
+            Ok(None) => {}
+            Err(error) => eprintln!("[Backup] automatic copy failed: {error}"),
+        }
+        std::thread::sleep(db::autobackup::CHECK_EVERY);
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // One instance only, registered first as the plugin requires. A second
+        // launch would open another window on the same SQLite file, and two
+        // processes writing it is how a personnel database gets corrupted.
+        // Instead the second process exits and the open window comes forward.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         // Only the shell opens dialogs (license/commands.rs); the window has
         // no dialog permission of its own.
         .plugin(tauri_plugin_dialog::init())
@@ -119,6 +147,7 @@ pub fn run() {
             db::commands::db_execute,
             db::commands::db_transaction,
             db::commands::db_serialize,
+            db::commands::auto_backup_info,
             license::commands::license_status,
             license::commands::license_refresh,
             license::commands::license_activate_online,
@@ -138,6 +167,10 @@ pub fn run() {
             if let Ok(database) = &database {
                 // Fail closed until the licence says otherwise.
                 database.guard().set_mode(db::guard::Mode::ReadOnly);
+            }
+
+            if let Ok(database) = &database {
+                start_auto_backups(Arc::clone(database));
             }
 
             let manager = start_licensing(app, database.as_ref().ok().cloned())?;

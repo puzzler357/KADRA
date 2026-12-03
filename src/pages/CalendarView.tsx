@@ -36,9 +36,9 @@ const KIND_ICON: Record<EventKind, typeof Cake> = {
 };
 
 const KIND_COLOR: Record<EventKind, string> = {
-  birthday: 'text-rose-400 bg-rose-500/10',
-  anniversary: 'text-amber-400 bg-amber-500/10',
-  timeOff: 'text-accent-400 bg-accent-500/10',
+  birthday: 'text-rose-800 dark:text-rose-300 bg-rose-500/10',
+  anniversary: 'text-amber-800 dark:text-amber-300 bg-amber-500/10',
+  timeOff: 'text-accent-700 dark:text-accent-300 bg-accent-500/10',
 };
 
 export default function CalendarView() {
@@ -57,32 +57,49 @@ export default function CalendarView() {
     end: endOfWeek(endOfMonth(cursor), { weekStartsOn: 1 }),
   }), [cursor]);
 
+  // Ежегодные события (дни рождения, годовщины) строятся на все годы, которые
+  // видны: в сетке (декабрь показывает первые дни января и наоборот) и в
+  // «Предстоящих» на 60 дней вперёд. Раньше брался только год открытого
+  // месяца, и в декабре январские события не показывались нигде.
+  const years = useMemo(() => {
+    const today = new Date();
+    const horizon = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 60);
+    const set = new Set<number>([
+      gridDays[0].getFullYear(),
+      gridDays[gridDays.length - 1].getFullYear(),
+      today.getFullYear(),
+      horizon.getFullYear(),
+    ]);
+    return Array.from(set).sort((a, b) => a - b);
+  }, [gridDays]);
+
   const events = useMemo(() => {
     const result: CalendarEvent[] = [];
-    const year = cursor.getFullYear();
 
     for (const emp of employees) {
       const birth = toDate(emp.birthDate);
-      if (birth) {
-        result.push({
-          id: `b-${emp.id}`,
-          date: inYear(birth, year),
-          kind: 'birthday',
-          title: emp.fullName,
-          subtitle: t('calendar.birthday'),
-        });
-      }
-
       const hired = toDate(emp.hireDate);
-      // Сам день приёма годовщиной не считается — она начинается через год.
-      if (hired && hired.getFullYear() < year) {
-        result.push({
-          id: `a-${emp.id}`,
-          date: inYear(hired, year),
-          kind: 'anniversary',
-          title: emp.fullName,
-          subtitle: `${t('calendar.anniversary')} · ${year - hired.getFullYear()}`,
-        });
+      for (const year of years) {
+        if (birth) {
+          result.push({
+            id: `b-${emp.id}-${year}`,
+            date: inYear(birth, year),
+            kind: 'birthday',
+            title: emp.fullName,
+            subtitle: t('calendar.birthday'),
+          });
+        }
+
+        // Сам день приёма годовщиной не считается — она начинается через год.
+        if (hired && hired.getFullYear() < year) {
+          result.push({
+            id: `a-${emp.id}-${year}`,
+            date: inYear(hired, year),
+            kind: 'anniversary',
+            title: emp.fullName,
+            subtitle: `${t('calendar.anniversary')} · ${year - hired.getFullYear()}`,
+          });
+        }
       }
     }
 
@@ -105,7 +122,7 @@ export default function CalendarView() {
     }
 
     return result;
-  }, [employees, timeOffRequests, cursor, t]);
+  }, [employees, timeOffRequests, years, t]);
 
   const eventsOn = (day: Date) => events.filter(e => isSameDay(e.date, day));
 
@@ -132,13 +149,15 @@ export default function CalendarView() {
         <div className="flex items-center bg-[var(--sidebar-bg)] border border-[var(--border-color)] rounded-xl overflow-hidden">
           <button
             onClick={() => setCursor(addMonths(cursor, -1))}
+            aria-label={t('timesheet.prevMonth')}
             className="p-2 hover:bg-surface-hover dark:hover:bg-slate-800 transition-colors"
           >
             <ChevronLeft className="w-5 h-5 text-muted" />
           </button>
-          <span className="px-6 font-medium text-sm">{months[cursor.getMonth()]} {cursor.getFullYear()}</span>
+          <span className="px-6 font-medium text-sm" data-testid="calendar-month">{months[cursor.getMonth()]} {cursor.getFullYear()}</span>
           <button
             onClick={() => setCursor(addMonths(cursor, 1))}
+            aria-label={t('timesheet.nextMonth')}
             className="p-2 hover:bg-surface-hover dark:hover:bg-slate-800 transition-colors"
           >
             <ChevronRight className="w-5 h-5 text-muted" />
@@ -166,7 +185,7 @@ export default function CalendarView() {
                   key={day.toISOString()}
                   className={`bg-[var(--sidebar-bg)] p-2 min-h-[100px] transition-colors hover:bg-surface-hover dark:hover:bg-slate-900/50 ${isToday(day) ? 'ring-1 ring-inset ring-accent-500' : ''}`}
                 >
-                  <span className={`text-sm font-medium ${outside ? 'text-faint' : isToday(day) ? 'text-accent-400' : 'text-secondary'}`}>
+                  <span className={`text-sm font-medium ${outside ? 'text-faint' : isToday(day) ? 'text-accent-700 dark:text-accent-300' : 'text-secondary'}`}>
                     {day.getDate()}
                   </span>
 

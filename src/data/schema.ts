@@ -109,6 +109,43 @@ const CORE_INDEXES = `
   CREATE INDEX IF NOT EXISTS idx_departments_parent ON departments(parent_id);
 `;
 
+/**
+ * Карточки Т-2 для уже заведённых сотрудников. «Фамилия Имя Отчество…»:
+ * первое слово — фамилия, второе — имя, остаток целиком — отчество
+ * (у туркменских имён это бывает «Berdi ogly»). Пробел в конце строки
+ * упрощает поиск границ: последнее слово тоже оканчивается пробелом.
+ */
+const SPLIT_NAMES_SQL = `
+  WITH src AS (
+    SELECT id, hire_date, trim(full_name) || ' ' AS n FROM employees
+  ),
+  first_cut AS (
+    SELECT id, hire_date,
+      substr(n, 1, instr(n, ' ') - 1) AS last_name,
+      ltrim(substr(n, instr(n, ' ') + 1)) AS rest
+    FROM src
+  )
+  INSERT OR IGNORE INTO employee_cards (id, employee_id, last_name, first_name, middle_name, alphabet_letter, card_filled_date)
+  SELECT id, id,
+    nullif(last_name, ''),
+    nullif(substr(rest, 1, instr(rest, ' ') - 1), ''),
+    nullif(trim(substr(rest, instr(rest, ' ') + 1)), ''),
+    nullif(substr(last_name, 1, 1), ''),
+    hire_date
+  FROM first_cut;
+`;
+
+/** Идентификатор системного шаблона «Личная карточка (форма Т-2)». */
+export const T2_TEMPLATE_ID = 't2-card';
+export const T2_TEMPLATE_NAME = 'Личная карточка (форма Т-2)';
+/** Блоки шаблона: одна форма Т-2; поворот оборота — настройка блока. */
+export const T2_TEMPLATE_BLOCKS = JSON.stringify([{ id: '1', type: 't2', content: JSON.stringify({ rotation: 90 }) }]);
+
+const T2_TEMPLATE_SQL = `
+  INSERT OR IGNORE INTO templates (id, name, blocks)
+  VALUES ('${T2_TEMPLATE_ID}', '${T2_TEMPLATE_NAME}', '${T2_TEMPLATE_BLOCKS}');
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -142,7 +179,54 @@ export const MIGRATIONS: Migration[] = [
     name: 'screen-entities',
     // Таблицы экранов подбора, отпусков, онбординга, оценки, базы знаний,
     // кадровых движений, журнала аудита, наборов отчётов и копий.
-    steps: [sql(allSchemaSql())],
+    steps: [sql(allSchemaSql(5))],
+  },
+  {
+    version: 6,
+    name: 'owner-require-password',
+    // Запрос пароля при входе жил в localStorage окна: очистка данных
+    // браузера или WebView молча выключала его. Теперь это свойство учётной
+    // записи и хранится вместе с ней.
+    steps: [
+      { kind: 'addColumn', table: 'users', column: 'require_password', definition: 'INTEGER NOT NULL DEFAULT 0' },
+    ],
+  },
+  {
+    version: 7,
+    name: 'employee-dismissal-date',
+    // Дата увольнения: без неё табель засчитывал уволенному дни после ухода.
+    steps: [
+      { kind: 'addColumn', table: 'employees', column: 'dismissal_date', definition: 'TEXT' },
+    ],
+  },
+  {
+    version: 8,
+    name: 'staffing-revisions-review-cycles',
+    // Редакции штатного расписания и циклы оценки 360°.
+    steps: [sql(allSchemaSql(8))],
+  },
+  {
+    version: 9,
+    name: 'movement-employee-name',
+    // ФИО в журнале кадровых операций: после удаления карточки приказ
+    // показывал «—» вместо фамилии.
+    steps: [
+      { kind: 'addColumn', table: 'movements', column: 'employee_name', definition: 'TEXT' },
+    ],
+  },
+  {
+    version: 10,
+    name: 'employee-t2-card',
+    // Личная карточка (форма Т-2): сама карточка, образование и семья.
+    // Существующим сотрудникам карточка заводится сразу — с фамилией, именем
+    // и отчеством, разобранными из ФИО, и буквой картотеки. Разбор на чистом
+    // SQL: шаг выполняют и Node, и Rust, а у них общего только SQLite.
+    // Плюс системный шаблон «Личная карточка» для конструктора документов.
+    steps: [
+      sql(allSchemaSql(10)),
+      sql(SPLIT_NAMES_SQL),
+      sql(T2_TEMPLATE_SQL),
+    ],
   },
 ];
 

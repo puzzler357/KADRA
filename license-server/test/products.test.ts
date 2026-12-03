@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { after, before, describe, test } from 'node:test';
 import { createApp } from '../src/app.ts';
 import { addAdmin } from '../src/auth.ts';
@@ -318,5 +319,35 @@ describe('signing keys from the environment', () => {
     assert.equal(signers.SALDO, null);
     assert.match(problems.join('\n'), /SALDO: .*not used/);
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+/**
+ * The public keys the server knows must be exactly the ones each application's
+ * build carries (src-tauri/license-keys*.json): a key one side has and the
+ * other does not means files that are refused, or a key the server will not
+ * sign with. SALDO's repository is looked for where tools/saldo-license looks
+ * for this one - SALDO_DIR, D:\Бухучет\SALDO, ../SALDO - and skipped if absent.
+ */
+describe('the keys match the applications', () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const kadra = path.resolve(here, '..', '..');
+  const saldo = [process.env.SALDO_DIR, path.resolve(kadra, '..', '..', 'Бухучет', 'SALDO'), path.resolve(kadra, '..', 'SALDO')]
+    .find(dir => dir && fs.existsSync(path.join(dir, 'src-tauri', 'license-keys.json')));
+  const keyring = (repo: string) => {
+    const keys: Record<string, string> = {};
+    for (const name of ['license-keys.json', 'license-keys.dev.json']) {
+      const file = path.join(repo, 'src-tauri', name);
+      assert.ok(fs.existsSync(file), `нет ${file}`);
+      Object.assign(keys, JSON.parse(fs.readFileSync(file, 'utf8')));
+    }
+    return keys;
+  };
+
+  test('KADRA', () => {
+    assert.deepEqual(keyring(kadra), PRODUCTS.KADRA.publicKeys);
+  });
+  test('SALDO', { skip: saldo ? false : 'SALDO repository not found (set SALDO_DIR)' }, () => {
+    assert.deepEqual(keyring(saldo!), PRODUCTS.SALDO.publicKeys);
   });
 });

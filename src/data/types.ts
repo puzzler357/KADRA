@@ -28,6 +28,111 @@ export interface Employee {
   paymentType?: 'salary' | 'hourly' | 'piecework';
   salary?: number;
   rate?: number;
+  /**
+   * Дата увольнения. Ставится кадровой операцией «Увольнение» и снимается
+   * повторным приёмом. Нужна табелю и отчётам: после этой даты человек не
+   * работает, и дни ему не засчитываются.
+   */
+  dismissalDate?: string | null;
+}
+
+export type Gender = 'male' | 'female';
+export type MaritalStatus = 'married' | 'single' | 'divorced' | 'widowed';
+export type EducationLevel = 'higher' | 'secondary_vocational' | 'secondary_general' | 'incomplete_secondary' | 'vocational_school';
+export type StudyForm = 'full_time' | 'evening' | 'distance';
+export type EducationDocument = 'diploma' | 'certificate';
+export type FamilyRelation = 'spouse_wife' | 'spouse_husband' | 'son' | 'daughter' | 'father' | 'mother' | 'other';
+export type MilitaryComposition = 'soldiers_sergeants' | 'officers' | 'other';
+export type MilitaryFitness = 'fit' | 'limited' | 'unfit' | 'other';
+
+/**
+ * Личная карточка (форма Т-2). Все поля необязательны: старые сотрудники и
+ * приём «по-быстрому» обходятся без неё. id совпадает с id сотрудника.
+ * Справочные значения хранятся кодами — так их можно напечатать на любом
+ * языке. Стаж — ISO-период P{г}Y{м}M{д}D.
+ */
+export interface EmployeeCard {
+  id: string;
+  employeeId: string;
+  personalCardNumber?: string;
+  gender?: Gender;
+  alphabetLetter?: string;
+  lastName?: string;
+  firstName?: string;
+  middleName?: string;
+  birthPlace?: string;
+  nationality?: string;
+  partyMembership?: string;
+  partyJoinYear?: number;
+  youthUnionMember?: boolean;
+  youthUnionSinceYear?: number;
+  tradeUnionMember?: boolean;
+  mainProfession?: string;
+  experienceInProfession?: string;
+  totalExperience?: string;
+  continuousExperience?: string;
+  lastWorkplace?: string;
+  lastPosition?: string;
+  lastDismissalDate?: string;
+  lastDismissalReason?: string;
+  maritalStatus?: MaritalStatus;
+  passportSeries?: string;
+  passportNumber?: string;
+  passportIssuedBy?: string;
+  passportIssueDate?: string;
+  homeAddress?: string;
+  phone?: string;
+  militaryGroup?: string;
+  militaryCategory?: string;
+  militaryComposition?: MilitaryComposition;
+  militaryRank?: string;
+  militarySpecialtyNumber?: string;
+  militaryFitness?: MilitaryFitness;
+  militaryOffice?: string;
+  specialRegistrationNumber?: string;
+  additionalInfo?: string;
+  cardFilledDate?: string;
+}
+
+export interface EmployeeEducation {
+  id: string;
+  employeeId: string;
+  level?: EducationLevel;
+  /** Сколько классов — для неполного среднего. */
+  gradesCompleted?: number;
+  institutionName?: string;
+  graduationYear?: number;
+  studyForm?: StudyForm;
+  specialty?: string;
+  qualification?: string;
+  documentType?: EducationDocument;
+  documentNumber?: string;
+  documentDate?: string;
+  /** Основное образование: его данные идут в пп. 8–10 карточки. */
+  isMain: boolean;
+  note?: string;
+  orderIndex: number;
+}
+
+export interface EmployeeFamilyMember {
+  id: string;
+  employeeId: string;
+  relation: FamilyRelation;
+  fullName: string;
+  birthYear?: number;
+  birthDate?: string;
+  orderIndex: number;
+}
+
+/**
+ * Карточка вместе с повторяющимися разделами — так её сохраняет форма.
+ * Пишется одной транзакцией с самим сотрудником.
+ */
+export interface EmployeeCardPayload {
+  card: Omit<EmployeeCard, 'id' | 'employeeId'>;
+  /** id строки можно не передавать — его назначит normalizeCardPayload. */
+  education: (Omit<EmployeeEducation, 'id' | 'employeeId' | 'orderIndex'> & { id?: string })[];
+  family: (Omit<EmployeeFamilyMember, 'id' | 'employeeId' | 'orderIndex'> & { id?: string })[];
 }
 
 export interface TimesheetRecord {
@@ -142,6 +247,8 @@ export interface Movement {
   toSalary: number;
   orderNo?: string;
   reason?: string;
+  /** ФИО на момент операции — остаётся в журнале и после удаления карточки. */
+  employeeName?: string;
 }
 
 /** Запись журнала аудита. Пишется слоем данных, а не экранами. */
@@ -199,4 +306,40 @@ export interface AuthUser {
 export interface LoginResult {
   user: AuthUser;
   token: string;
+}
+
+/** Состояние учётной записи владельца. */
+export interface AuthStatus {
+  hasOwner: boolean;
+  hasPassword: boolean;
+  /** Запрашивать пароль при входе. Хранится в базе, а не в браузере. */
+  requirePassword: boolean;
+  /** Имя владельца — экран входа здоровается по имени. */
+  ownerName: string | null;
+}
+
+/**
+ * Утверждённая редакция штатного расписания: снимок подразделений и
+ * должностей на дату вступления в силу.
+ */
+export interface StaffingRevision {
+  id: string;
+  title: string;
+  /** Дата вступления в силу, ГГГГ-ММ-ДД. */
+  effectiveDate: string;
+  createdAt: string;
+  note?: string;
+  /** JSON StaffingSnapshot. */
+  snapshot: string;
+}
+
+/** Цикл оценки 360°: период и круг участников. */
+export interface ReviewCycle {
+  id: string;
+  period: string;
+  /** JSON-массив идентификаторов подразделений; пустой массив — вся организация. */
+  scope: string;
+  startedAt: string;
+  /** active | closed */
+  status: string;
 }

@@ -1,0 +1,306 @@
+/*
+ * Личная карточка (форма Т-2). Размеры — в миллиметрах и пунктах: бланк
+ * печатается на A4, и экранное превью должно совпадать с листом.
+ * Линии и рамки — чёрные, тонкие, без заливок; тема приложения сюда не
+ * проникает.
+ */
+
+.t2-sheet {
+  --t2-rule: 0.6pt solid #000;
+  font-family: 'Inter', 'Arial', sans-serif;
+  color: #000;
+  background: #fff;
+  -webkit-font-smoothing: antialiased;
+}
+
+.t2-page {
+  width: 210mm;
+  /* На долю миллиметра меньше листа: округление не выталкивает пустую третью страницу. */
+  height: 296.5mm;
+  padding: 10mm;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: #fff;
+  color: #000;
+  break-after: page;
+  page-break-after: always;
+}
+.t2-page:last-child {
+  break-after: auto;
+  page-break-after: auto;
+}
+
+.t2-preview .t2-page {
+  margin: 0 auto 6mm;
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.25);
+}
+
+.t2-inner {
+  position: relative;
+  width: 190mm;
+  height: 276.5mm;
+  overflow: hidden;
+  font-size: 7.6pt;
+  line-height: 1.15;
+}
+
+.t2-front {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---- Примитивы ---- */
+
+.t2-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.2mm;
+  min-height: 5.6mm;
+}
+.t2-label {
+  flex: none;
+  white-space: nowrap;
+  padding-top: 1.6mm;
+}
+.t2-n {
+  font-weight: 600;
+  margin-right: 1mm;
+}
+.t2-small {
+  font-size: 6.2pt;
+}
+.t2-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 5mm;
+}
+.t2-slot {
+  position: relative;
+  display: block;
+  height: 4.6mm;
+  border-bottom: var(--t2-rule);
+}
+.t2-slot .t2-fit {
+  position: absolute;
+  left: 0.8mm;
+  right: 0.4mm;
+  bottom: 0.3mm;
+  font-size: 9pt;
+  font-weight: 500;
+}
+.t2-fit {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.t2-fit-multi {
+  display: block;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.t2-center {
+  text-align: center;
+}
+.t2-hint {
+  font-size: 6.2pt;
+  line-height: 1;
+  text-align: center;
+  margin-top: 0.3mm;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.t2-struck {
+  text-decoration: line-through;
+  text-decoration-thickness: 0.8pt;
+}
+.t2-section {
+  font-weight: 700;
+  font-size: 9pt;
+  margin: 1.5mm 0 1mm;
+}
+
+/* ---- Лицевая сторона ---- */
+
+.t2-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.t2-org {
+  width: 95mm;
+  display: flex;
+}
+.t2-org .t2-field {
+  flex: 1 1 0;
+}
+.t2-formno {
+  font-size: 8pt;
+}
+.t2-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  margin-top: 3mm;
+}
+.t2-title {
+  display: flex;
+  align-items: flex-end;
+  gap: 2mm;
+  font-size: 12pt;
+  font-weight: 700;
+  letter-spacing: 0.3pt;
+  margin-left: 22mm;
+}
+.t2-title .t2-slot .t2-fit {
+  font-size: 11pt;
+}
+.t2-frame {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 66mm;
+}
+.t2-frame th,
+.t2-frame td {
+  border: var(--t2-rule);
+  width: 22mm;
+  padding: 0.6mm 1mm;
+  text-align: center;
+}
+.t2-frame th {
+  font-size: 6.6pt;
+  font-weight: 500;
+}
+.t2-frame td {
+  height: 6mm;
+  font-size: 10pt;
+  font-weight: 600;
+}
+
+.t2-cols {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 0;
+}
+.t2-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+.t2-cols > .t2-col:first-child {
+  padding-right: 3mm;
+}
+.t2-col-right {
+  border-left: var(--t2-rule);
+  padding-left: 3mm;
+}
+.t2-study .t2-label {
+  white-space: normal;
+}
+.t2-note {
+  min-height: 3.5mm;
+}
+
+.t2-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3mm;
+}
+.t2-foot-date {
+  width: 95mm;
+}
+.t2-foot-sign {
+  width: 60mm;
+}
+
+/* ---- Оборотная сторона: альбомный блок, повёрнутый на ±90° ---- */
+
+.t2-back {
+  position: absolute;
+  width: 276.5mm;
+  height: 190mm;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(var(--t2-rot, 90deg));
+  display: flex;
+  flex-direction: column;
+}
+.t2-back > .t2-section:first-child {
+  margin-top: 0;
+}
+.t2-mil {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 8mm;
+}
+.t2-back-body {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  column-gap: 5mm;
+  min-height: 0;
+}
+.t2-back-left,
+.t2-back-right {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.t2-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.t2-table th,
+.t2-table td {
+  border: var(--t2-rule);
+  padding: 0.4mm 0.8mm;
+  vertical-align: middle;
+}
+.t2-table th {
+  font-size: 6.6pt;
+  font-weight: 500;
+  text-align: center;
+  line-height: 1.1;
+}
+.t2-table .t2-nums th {
+  font-size: 6pt;
+  padding: 0.2mm;
+}
+.t2-table td {
+  font-size: 7.6pt;
+}
+.t2-table-appointments thead tr:first-child th {
+  height: 10mm;
+}
+.t2-table-appointments td .t2-fit-multi {
+  height: 7.4mm;
+}
+.t2-table-leaves td .t2-fit-multi {
+  height: 4.4mm;
+}
+
+.t2-lines {
+  position: relative;
+  height: calc(var(--t2-lines) * 5.4mm);
+}
+.t2-ruled {
+  height: 5.4mm;
+  border-bottom: var(--t2-rule);
+  box-sizing: border-box;
+}
+.t2-lines-text {
+  position: absolute;
+  /* Сдвиг вниз: базовая линия текста ложится на линовку. */
+  inset: 1.2mm 0.5mm 0 0.8mm;
+  font-size: 8pt;
+  /* Строка текста совпадает с линовкой. */
+  line-height: 5.4mm;
+}
+
+.t2-termination {
+  margin-top: 2mm;
+}

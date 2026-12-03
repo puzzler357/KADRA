@@ -6,6 +6,7 @@
 //! the webview held its own handle through tauri-plugin-sql, whatever it
 //! decided not to write was only a polite request.
 
+pub mod autobackup;
 pub mod commands;
 pub mod guard;
 pub mod schema;
@@ -209,6 +210,15 @@ impl Database {
         }
         // Any early return above drops `tx`, which rolls it back.
         tx.commit()?;
+        Ok(())
+    }
+
+    /// A self-contained copy of the database written to `target`, for the
+    /// automatic backups (`autobackup.rs`). VACUUM INTO, for the same reason
+    /// as in `serialize`: copying the main file would miss the WAL.
+    pub fn snapshot_to(&self, target: &Path) -> Result<(), DbError> {
+        let conn = self.lock();
+        conn.execute("VACUUM INTO ?1", [target.to_string_lossy().as_ref()])?;
         Ok(())
     }
 

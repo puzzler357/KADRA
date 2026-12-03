@@ -51,6 +51,7 @@ export const PRODUCTS: Record<ProductCode, Product> = {
     env: 'SALDO',
     publicKeys: {
       'saldo-2026-1': 'XnK1bjPSs-y7FrPbTZ6EGSoCHdDWb90_VpXO4ZJh6V4',
+      'saldo-2026-2': 'NmYMLNtxr2OjZNOP9yf4smkFPO1_eM1LGANfIvzVk7Q',
       dev: 'ZVjDwabYZKsKcH6p-qPG9BmIgGlr19aoljpjTiKZbSk'
     }
   }
