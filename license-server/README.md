@@ -76,7 +76,8 @@ KDR_DEV_SIGNING=1 INSECURE_COOKIE=1 npm start
 `KDR_DEV_SIGNING=1` и `SALDO_DEV_SIGNING=1` подписывают отладочными ключами
 (у `npm run dev` включены оба). Для настоящих лицензий нужны свои ключи:
 `node tools/kdr-license keygen --kid kdr-2026-1` в KADRA и
-`node tools/saldo-license keygen --kid saldo-2026-1` в SALDO.
+`node tools/saldo-license keygen --kid saldo-2026-1` в SALDO (это пересылка к
+`node tools/kdr-license keygen --product SALDO`, см. «Утилита вместо сервера»).
 
 ## Два приложения: KADRA и SALDO
 
@@ -92,7 +93,7 @@ LICENSING.md и в `LICENSING_SPEC.md` SALDO совпадают), поэтому
 | Запрос / деактивация | `.kdrreq` / `.kdrdeact` | `.saldoreq` / `.saldodeact` |
 | Файл лицензии / часов | `.kdrlic` / `.kdrclock` | `.saldolic` / `.saldoclock` |
 | `product` в файле | `KADRA` | `SALDO` |
-| Ключ подписи | `KDR_SIGNING_*` (`kdr-2026-1`) | `SALDO_SIGNING_*` (`saldo-2026-1`) |
+| Ключ подписи | `KDR_SIGNING_*` (`kdr-2026-1`) | `SALDO_SIGNING_*` (`saldo-2026-1`, `saldo-2026-2`) |
 | Отладочная подпись | `KDR_DEV_SIGNING=1` | `SALDO_DEV_SIGNING=1` |
 
 Каждое приложение принимает только файлы со своим `product` и своим ключом,
@@ -105,7 +106,7 @@ LICENSING.md и в `LICENSING_SPEC.md` SALDO совпадают), поэтому
 Ключи подписи загружаются независимо: без ключа SALDO сервер работает, а
 выпуск файлов SALDO отвечает `NO_SIGNING_KEY` (KADRA — так же). При старте
 сервер пишет в журнал, каким `kid` подписывает каждое приложение. Если ключ
-назван `kid`, известным приложению (`kdr-2026-1`, `saldo-2026-1`, `dev`), но
+назван `kid`, известным приложению (`kdr-2026-1`, `saldo-2026-1`, `saldo-2026-2`, `dev`), но
 это не тот ключ — например, переменные SALDO указывают на файл ключа KADRA, —
 он не используется: такие файлы приложение всё равно отвергло бы. Открытые
 половины этих ключей записаны в `src/products.ts`. Отладочный ключ SALDO —
@@ -116,8 +117,11 @@ LICENSING.md и в `LICENSING_SPEC.md` SALDO совпадают), поэтому
 `KADRA`. Ключи, номера, активации, выданные файлы, учётные записи и сессии не
 меняются.
 
-Отдельный сервер лицензий в репозитории SALDO (`SALDO/license-server`) этому
-серверу не нужен.
+Менеджер лицензий у KADRA и SALDO один — этот. Прежний сервер в репозитории
+SALDO (`SALDO/license-server`) удалён, а `SALDO/tools/saldo-license` только
+пересылает команды в `tools/kdr-license` с `--product SALDO`. Открытые ключи в
+`src/products.ts` должны совпадать с `src-tauri/license-keys*.json` каждого
+приложения: новый ключ, добавленный в приложение, добавляется и сюда.
 
 ## Развёртывание на сервере
 
@@ -239,8 +243,15 @@ curl -X POST https://license.example.com/v1/payments/bank \
 ## Утилита вместо сервера
 
 `node tools/kdr-license` делает то же из консоли на вашем компьютере (выпуск,
-продление, разблокировка, деактивация) тем же кодом и в базе того же формата.
-Переезд на сервер — скопировать `~/.kdr-license/license.db` в `KDR_LICENSE_DB`.
+продление, разблокировка, деактивация) тем же кодом и в базе того же формата —
+для обоих приложений, в одной базе. Переезд на сервер — скопировать
+`~/.kdr-license/license.db` в `KDR_LICENSE_DB`.
+
+Приложение утилита определяет сама: файл запроса — по расширению (`.kdrreq` /
+`.saldoreq`), продление и перевыпуск — по лицензии в базе. `--product SALDO`
+нужен только для `keygen` и `license`; в остальных командах он лишь проверка.
+`node tools/saldo-license …` в репозитории SALDO — то же самое с
+`--product SALDO`.
 
 ```sh
 node tools/kdr-license keygen --kid kdr-2026-1
@@ -249,17 +260,21 @@ node tools/kdr-license license --customer CUST-000001 --plan ANNUAL --mode OFFLI
 node tools/kdr-license issue --request клиент.kdrreq --out .
 node tools/kdr-license inspect KDR-2026-000001_ACT-xxxxxxxx_r1.kdrlic
 node tools/kdr-license list
+
+node tools/kdr-license license --product SALDO --customer CUST-000001 --plan ANNUAL
+node tools/kdr-license issue --request клиент.saldoreq --out .
 ```
 
 Полный список команд — в начале [tools/kdr-license/cli.js](../tools/kdr-license/cli.js).
-Ключ подписи по умолчанию ищется в `~/.kdr-license/keys/<kid>.key`, пароль — в
-`KDR_LICENSE_PASSPHRASE` или спрашивается. Флаг `--dev` берёт отладочный ключ и
-отдельную базу.
+Ключ подписи по умолчанию ищется в `~/.kdr-license/keys/<kid>.key` (SALDO —
+`~/.saldo-license/keys/<kid>.key`), пароль — в `KDR_LICENSE_PASSPHRASE`
+(`SALDO_LICENSE_PASSPHRASE`) или спрашивается. Флаг `--dev` берёт отладочный ключ
+приложения и отдельную базу.
 
 ## Проверки
 
 ```sh
-npm test            # 87 тестов: правила, сервис, HTTP, вход, переносы, webhook, KADRA + SALDO
+npm test            # 89 тестов: правила, сервис, HTTP, вход, переносы, webhook, KADRA + SALDO
 npm run typecheck
 ```
 

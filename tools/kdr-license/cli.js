@@ -5,6 +5,14 @@
  * (license-server/src/service.ts) and the same database format, so moving to
  * the server later means copying one file.
  *
+ * One utility and one database for both applications the server sells,
+ * KADRA and SALDO (license-server/src/products.ts). Which one a command is
+ * about follows from what it is given: a request file by its extension
+ * (.kdrreq / .saldoreq), a licence or activation by the licence in the
+ * database. Only `keygen` and `license` need --product SALDO (KADRA is the
+ * default); elsewhere --product is a check. SALDO's own
+ * tools/saldo-license/cli.js forwards here with --product SALDO.
+ *
  *   keygen   --kid kdr-2026-1
  *   customer --name "ABC Ltd." [--email ..] [--phone ..] [--contact ..]
  *   license  --customer CUST-000001 --plan ANNUAL [--mode OFFLINE] [--seats 1] [--start 2026-10-01] [--max-version 1.99.99]
@@ -19,9 +27,13 @@
  *   list
  *
  * Signing: --kid K [--key path] with the passphrase in KDR_LICENSE_PASSPHRASE
- * or asked for; or --dev for the development key, which only debug builds of
- * KADRA accept. Database: --db path, default ~/.kdr-license/license.db (with
- * --dev: tools/kdr-license/dev/license.db).
+ * (SALDO: SALDO_LICENSE_PASSPHRASE) or asked for; or --dev for the
+ * application's development key, which only its debug builds accept. Keys by
+ * default: ~/.kdr-license/keys (SALDO: ~/.saldo-license/keys). keygen for SALDO
+ * writes the public half into --keyring (SALDO's src-tauri/license-keys.json)
+ * when given, and prints it in any case.
+ * Database, for both applications: --db path, default ~/.kdr-license/license.db
+ * (with --dev: tools/kdr-license/dev/license.db).
  */
 
 import crypto from 'node:crypto';
@@ -34,11 +46,14 @@ import { fileURLToPath } from 'node:url';
 import { openDb } from '../../license-server/src/db.ts';
 import { LicenseService } from '../../license-server/src/service.ts';
 import { openEnvelope, rawPublicKey } from '../../license-server/src/core/envelope.ts';
+import { DEFAULT_PRODUCT, PRODUCTS, PRODUCT_CODES, product as productOf } from '../../license-server/src/products.ts';
+import { loadDevSigner } from '../../license-server/src/signer.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
 const HOME = path.join(os.homedir(), '.kdr-license');
-const DEV_KEY = path.join(HERE, 'dev', 'dev.key');
+/** Where each application's seller keys live; SALDO's stay where its own utility put them. */
+const KEYS_DIR = { KADRA: path.join(HOME, 'keys'), SALDO: path.join(os.homedir(), '.saldo-license', 'keys') };
 const KEYRING = path.join(REPO, 'src-tauri', 'license-keys.json');
 const DEV_KEYRING = path.join(REPO, 'src-tauri', 'license-keys.dev.json');
 const ACTOR = `cli:${os.userInfo().username}`;
@@ -66,25 +81,65 @@ function need(options, name) {
 
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 
-async function passphrase() {
-  if (process.env.KDR_LICENSE_PASSPHRASE) return process.env.KDR_LICENSE_PASSPHRASE;
+/** The application a file belongs to, by any of its extensions; null when the name says nothing. */
+function productOfFile(filename) {
+  const ext = String(filename ?? '').toLowerCase().split('.').pop();
+  return PRODUCT_CODES.find(code => Object.values(PRODUCTS[code].ext).includes(ext)) ?? null;
+}
+
+/**
+ * Settles which application a command is about. `found` is what the input
+ * itself says (a file's extension, the licence in the database); --product,
+ * when given, must agree with it.
+ */
+function resolveProduct(options, found = null) {
+  const asked = options.product === undefined || options.product === true ? null : productOf(String(options.product).toUpperCase()).code;
+  if (asked && found && asked !== found) throw new Error(`Это ${found}, а указано --product ${asked}`);
+  return found ?? asked ?? DEFAULT_PRODUCT;
+}
+
+async function passphrase(code = DEFAULT_PRODUCT) {
+  const env = `${PRODUCTS[code].env}_LICENSE_PASSPHRASE`;
+  if (process.env[env]) return process.env[env];
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const answer = await rl.question('Пароль ключа подписи: ');
   rl.close();
   return answer;
 }
 
-async function signer(options) {
-  if (options.dev) return { kid: 'dev', key: crypto.createPrivateKey(fs.readFileSync(DEV_KEY)) };
+async function signer(options, code) {
+  if (options.dev) return loadDevSigner(code);
   const kid = need(options, 'kid');
-  const file = options.key ?? path.join(HOME, 'keys', `${kid}.key`);
-  return { kid, key: crypto.createPrivateKey({ key: fs.readFileSync(file), passphrase: await passphrase() }) };
+  const known = PRODUCTS[code].publicKeys;
+  if (!(kid in known)) {
+    throw new Error(`kid "${kid}" нет среди ключей ${code} (${Object.keys(known).join(', ')}): `
+      + `${code} такие файлы не примет. Если ключ новый, добавьте его в KADRA: license-server/src/products.ts`);
+  }
+  const file = options.key ?? path.join(KEYS_DIR[code], `${kid}.key`);
+  const key = crypto.createPrivateKey({ key: fs.readFileSync(file), passphrase: await passphrase(code) });
+  if (rawPublicKey(key) !== known[kid]) throw new Error(`${file} — не тот ключ, что ${code} знает как "${kid}"`);
+  return { kid, key };
 }
 
-async function service(options, { signing = true } = {}) {
-  const file = options.db ?? (options.dev ? path.join(HERE, 'dev', 'license.db') : path.join(HOME, 'license.db'));
-  return new LicenseService(openDb(file), signing ? await signer(options) : null);
+function databaseFile(options) {
+  return options.db ?? (options.dev ? path.join(HERE, 'dev', 'license.db') : path.join(HOME, 'license.db'));
 }
+
+/**
+ * The service over the one database. `product` is whose files it may sign;
+ * null when the command issues nothing. A function gets the database first,
+ * to find the application by a licence in it.
+ */
+async function service(options, product = null) {
+  const db = openDb(databaseFile(options));
+  const code = typeof product === 'function' ? resolveProduct(options, product(db)) : product;
+  return new LicenseService(db, code ? { [code]: await signer(options, code) } : null);
+}
+
+const productOfLicense = id => db =>
+  db.prepare('SELECT product FROM licenses WHERE id = ?').get(id)?.product ?? null;
+const productOfActivation = id => db =>
+  db.prepare('SELECT l.product FROM activations a JOIN licenses l ON l.id = a.license_id WHERE a.id = ?').get(id)?.product ?? null;
 
 function save(file, options) {
   const dir = options.out ?? '.';
@@ -96,29 +151,37 @@ function save(file, options) {
 
 const commands = {
   async keygen(options) {
+    const code = resolveProduct(options);
     const kid = need(options, 'kid');
-    const dir = options.out ?? path.join(HOME, 'keys');
+    const dir = options.out ?? KEYS_DIR[code];
     const file = path.join(dir, `${kid}.key`);
     if (fs.existsSync(file)) throw new Error(`${file} уже существует`);
-    const secret = await passphrase();
+    const secret = await passphrase(code);
     if (secret.length < 12) throw new Error('Пароль ключа — не короче 12 символов');
 
     const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(file, privateKey.export({ type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: secret }),
       { mode: 0o600 });
-    const keyring = fs.existsSync(KEYRING) ? readJson(KEYRING) : {};
-    keyring[kid] = rawPublicKey(publicKey);
-    fs.writeFileSync(KEYRING, JSON.stringify(keyring, null, 2) + '\n');
-
-    console.log(`Публичный ключ добавлен в ${path.relative(REPO, KEYRING)}`);
+    const publicHalf = rawPublicKey(publicKey);
+    // KADRA's keyring is in this repository; SALDO's is in SALDO's, given by --keyring.
+    const keyringFile = options.keyring && options.keyring !== true ? path.resolve(options.keyring) : code === 'KADRA' ? KEYRING : null;
+    if (keyringFile) {
+      const keyring = fs.existsSync(keyringFile) ? readJson(keyringFile) : {};
+      keyring[kid] = publicHalf;
+      fs.writeFileSync(keyringFile, JSON.stringify(keyring, null, 2) + '\n');
+      console.log(`Публичный ключ добавлен в ${keyringFile}`);
+    } else {
+      console.log(`Публичный ключ ${code} (добавьте в src-tauri/license-keys.json приложения): "${kid}": "${publicHalf}"`);
+    }
+    console.log(`Его же добавьте в KADRA: license-server/src/products.ts (${code}.publicKeys), иначе сервер им не подпишет.`);
     console.log(`Закрытый ключ: ${file}`);
     console.log('Сделайте две резервные копии на отдельных носителях: без этого ключа');
     console.log('нельзя выпускать файлы для уже проданных копий (ТЗ 3.3).');
   },
 
   async customer(options) {
-    const s = await service(options, { signing: false });
+    const s = await service(options);
     const customer = s.createCustomer({
       name: need(options, 'name'), contact: options.contact, email: options.email, phone: options.phone
     }, ACTOR);
@@ -126,8 +189,9 @@ const commands = {
   },
 
   async license(options) {
-    const s = await service(options, { signing: false });
+    const s = await service(options);
     const { license, license_key } = s.createLicense({
+      product: resolveProduct(options),
       customer_id: need(options, 'customer'),
       plan: need(options, 'plan'),
       activation_mode: options.mode ?? 'OFFLINE',
@@ -142,10 +206,20 @@ const commands = {
   },
 
   async issue(options) {
-    const s = await service(options);
-    const request = readJson(options.request ?? options.proof ?? need(options, 'request'));
+    const requestFile = options.request ?? options.proof ?? need(options, 'request');
+    const request = readJson(requestFile);
+    const fromFile = productOfFile(requestFile);
+    // Which licence the request names decides whose key signs the answer.
+    const s = await service(options, db => {
+      const byLicense = request.type === 'ACTIVATE'
+        ? PRODUCT_CODES.find(code => String(request.license_key ?? '').trim().toUpperCase().startsWith(`${PRODUCTS[code].prefix}-`)) ?? null
+        : productOfLicense(request.license_id ?? '')(db);
+      if (fromFile && byLicense && fromFile !== byLicense) return byLicense;  // refused below as WRONG_PRODUCT
+      return byLicense ?? fromFile;
+    });
     const processOptions = {
       actor: ACTOR,
+      product: fromFile ?? (options.product && options.product !== true ? resolveProduct(options) : null),
       approveTransfer: Boolean(options['approve-transfer']),
       transferFrom: options['transfer-from'],
       overrideTransferLimit: Boolean(options['override-limit'])
@@ -170,8 +244,9 @@ const commands = {
   },
 
   async renew(options) {
-    const s = await service(options);
-    const { license, files } = s.renewLicense(need(options, 'license-id'), {
+    const id = need(options, 'license-id');
+    const s = await service(options, productOfLicense(id));
+    const { license, files } = s.renewLicense(id, {
       periods: Number(options.periods ?? 1),
       paid_on: options['paid-on'] ? new Date(options['paid-on']).toISOString() : undefined,
       amount: options.amount ? Number(options.amount) : null,
@@ -184,25 +259,28 @@ const commands = {
   },
 
   async revoke(options) {
-    const s = await service(options, { signing: false });
+    const s = await service(options);
     const license = s.revokeLicense(need(options, 'license-id'), String(options.reason ?? ''), ACTOR);
     console.log(`Лицензия ${license.id} отозвана. Онлайн-клиенты узнают об этом при ближайшем обновлении;`);
     console.log('офлайн-файлы работают до окончания оплаченного срока (ТЗ 7.3).');
   },
 
   async reissue(options) {
-    const s = await service(options);
-    save(s.issueLicenseFile(need(options, 'activation'), ACTOR), options);
+    const id = need(options, 'activation');
+    const s = await service(options, productOfActivation(id));
+    save(s.issueLicenseFile(id, ACTOR), options);
   },
 
   async 'clock-reset'(options) {
-    const s = await service(options);
+    const id = need(options, 'activation');
+    const s = await service(options, productOfActivation(id));
     const target = options['high-water-to'] ? new Date(options['high-water-to']).toISOString() : null;
-    save(s.issueClockReset(need(options, 'activation'), target, ACTOR), options);
+    save(s.issueClockReset(id, target, ACTOR), options);
   },
 
   async inspect(options) {
-    const content = readJson(options._[0] ?? need(options, 'file'));
+    const name = options._[0] ?? need(options, 'file');
+    const content = readJson(name);
     if ('device_sig' in content) {
       const { verifyRequest } = await import('../../license-server/src/core/envelope.ts');
       try {
@@ -213,17 +291,20 @@ const commands = {
       }
       return;
     }
-    const keys = {};
-    for (const file of [KEYRING, DEV_KEYRING]) if (fs.existsSync(file)) Object.assign(keys, readJson(file));
+    // Each application has its own "dev" key, so the keys to check against are that application's.
+    const code = resolveProduct(options, productOfFile(name));
+    const keys = { ...PRODUCTS[code].publicKeys };
+    if (code === 'KADRA') for (const file of [KEYRING, DEV_KEYRING]) if (fs.existsSync(file)) Object.assign(keys, readJson(file));
     const { payload, verified } = openEnvelope(content, keys);
-    console.log(`Ключ: ${content.kid}; подпись: ${verified === null ? 'ключ неизвестен' : verified ? 'верна' : 'НЕВЕРНА'}`);
+    console.log(`${code}. Ключ: ${content.kid}; подпись: ${verified === null ? 'ключ неизвестен' : verified ? 'верна' : 'НЕВЕРНА'}`);
     console.log(JSON.stringify(payload, null, 2));
   },
 
   async list(options) {
-    const s = await service(options, { signing: false });
-    console.table(s.listLicenses().map(l => ({
-      id: l.id, клиент: l.customer_name, тариф: l.plan, режим: l.activation_mode,
+    const s = await service(options);
+    const product = options.product && options.product !== true ? resolveProduct(options) : undefined;
+    console.table(s.listLicenses({ product }).map(l => ({
+      id: l.id, приложение: l.product, клиент: l.customer_name, тариф: l.plan, режим: l.activation_mode,
       места: `${l.seats_used}/${l.seats}`, оплачено_до: l.paid_until ?? 'бессрочно', статус: l.status
     })));
   }
