@@ -313,6 +313,8 @@ export const en = {
       deleteDepConfirmPositions: "Delete the department «{{name}}» together with its positions ({{count}})?",
       deleteDepConfirm: "Delete the department «{{name}}»?",
       depDeleted: "Department deleted",
+      deleteDepBlockedChildren: "The department «{{name}}» cannot be deleted: it has nested departments — {{list}}. Delete them first or move them to another department with «Edit».",
+      deleteDepBlockedEmployees: "The department «{{name}}» cannot be deleted: it still has employees ({{count}}). Transfer them to another department first.",
       depRenamed: "Department renamed, employee cards updated: {{count}}",
       depSaved: "Department saved",
       overHint: "+{{count}} over staff",

@@ -11,6 +11,7 @@ import { departmentNameError, descendantIds, parentError, positionErrors } from 
 import { compareSnapshots, makeSnapshot, parseSnapshot, snapshotTotals } from '../lib/staffingRevisions';
 import { clickable } from '../lib/a11y';
 import { useNotify } from '../components/Toasts';
+import { isReadOnlyError } from '../data/shellDb';
 import Modal, { Field, inputClass, primaryButton, secondaryButton, dangerButton } from '../components/Modal';
 
 const errorText = (t: (k: string, o?: Record<string, unknown>) => string, code?: string | null) =>
@@ -163,6 +164,23 @@ export default function OrgChart() {
 
   const removeDepartment = async () => {
     if (!current) return;
+    // Те же условия, что проверяет база (tauriDb.deleteDepartmentRow и
+    // server.ts), — но до вопроса «Удалить?». Раньше человек подтверждал
+    // удаление и только потом получал короткий тост об отказе, который легко
+    // не заметить: казалось, что кнопка просто не работает.
+    const nested = childrenOf(current.id);
+    if (nested.length > 0) {
+      notify.error(t('orgchart.deleteDepBlockedChildren', {
+        name: current.name,
+        list: nested.map((d) => `«${d.name}»`).join(', '),
+      }));
+      return;
+    }
+    const staff = employees.filter((e) => e.status !== 'dismissed' && e.department === current.name).length;
+    if (staff > 0) {
+      notify.error(t('orgchart.deleteDepBlockedEmployees', { name: current.name, count: staff }));
+      return;
+    }
     const ownPositions = positions.filter((p) => p.departmentId === current.id).length;
     const message = ownPositions > 0
       ? t('orgchart.deleteDepConfirmPositions', { name: current.name, count: ownPositions })
@@ -173,7 +191,8 @@ export default function OrgChart() {
       setSelectedId(current.parentId && departments.some((d) => d.id === current.parentId) ? current.parentId : null);
       notify.success(t('orgchart.depDeleted'));
     } catch (e) {
-      notify.error(e instanceof Error ? e.message : String(e));
+      // Об отказе лицензии стор уже сказал сам — второй такой же тост не нужен.
+      if (!isReadOnlyError(e)) notify.error(e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -230,7 +249,7 @@ export default function OrgChart() {
       await deletePosition(p.id);
       notify.success(t('orgchart.posDeleted'));
     } catch (e) {
-      notify.error(e instanceof Error ? e.message : String(e));
+      if (!isReadOnlyError(e)) notify.error(e instanceof Error ? e.message : String(e));
     }
   };
 

@@ -74,7 +74,7 @@ interface DatabaseState {
   addTemplate: (template: Omit<Template, 'id'> & { id?: string }) => Promise<string | undefined>;
   updateTemplate: (id: string, template: Partial<Template>) => Promise<void>;
   deleteTemplate: (id: string) => Promise<void>;
-  addDepartment: (dep: Omit<Department, 'id'>) => Promise<string | undefined>;
+  addDepartment: (dep: Omit<Department, 'id'>) => Promise<string>;
   /** Переименование подразделения проходит и по карточкам сотрудников. */
   updateDepartment: (id: string, data: Partial<Department>) => Promise<void>;
   /** Возвращает, сколько должностей удалено вместе с подразделением. */
@@ -331,14 +331,18 @@ export const useDatabaseStore = create<DatabaseState & FetchActions & EntityActi
 
     // Справочники структуры. Раньше ошибки здесь глотались в консоль, окно
     // закрывалось, и человек не узнавал, что ничего не сохранилось.
+    //
+    // В режиме «только чтение» — тоже исключение, а не тихий возврат: экран
+    // после await считает операцию выполненной и показывал «Подразделение
+    // удалено» рядом с ошибкой лицензии, хотя в базе ничего не менялось.
     addDepartment: async (dep) => {
-      if (blockedByLicense()) return undefined;
+      if (blockedByLicense()) throw new ReadOnlyError();
       const { id } = await api.createDepartment(dep);
       set((s) => ({ departments: [...s.departments, { ...dep, name: dep.name.trim(), parentId: dep.parentId || null, id }] }));
       return id;
     },
     updateDepartment: async (id, data) => {
-      if (blockedByLicense()) return;
+      if (blockedByLicense()) throw new ReadOnlyError();
       const before = get().departments.find((d) => d.id === id);
       await api.updateDepartment(id, data);
       const name = data.name !== undefined ? data.name.trim() : before?.name ?? '';
@@ -350,7 +354,7 @@ export const useDatabaseStore = create<DatabaseState & FetchActions & EntityActi
       }));
     },
     deleteDepartment: async (id) => {
-      if (blockedByLicense()) return 0;
+      if (blockedByLicense()) throw new ReadOnlyError();
       const { deletedPositions } = await api.deleteDepartment(id);
       set((s) => ({
         departments: s.departments.filter((d) => d.id !== id),
@@ -359,12 +363,12 @@ export const useDatabaseStore = create<DatabaseState & FetchActions & EntityActi
       return deletedPositions;
     },
     addPosition: async (pos) => {
-      if (blockedByLicense()) return;
+      if (blockedByLicense()) throw new ReadOnlyError();
       const { id } = await api.createPosition(pos);
       set((s) => ({ positions: [...s.positions, { ...pos, title: pos.title.trim(), id }] }));
     },
     updatePosition: async (id, data) => {
-      if (blockedByLicense()) return;
+      if (blockedByLicense()) throw new ReadOnlyError();
       const before = get().positions.find((p) => p.id === id);
       await api.updatePosition(id, data);
       const title = data.title !== undefined ? data.title.trim() : before?.title ?? '';
@@ -377,7 +381,7 @@ export const useDatabaseStore = create<DatabaseState & FetchActions & EntityActi
       }));
     },
     deletePosition: async (id) => {
-      if (blockedByLicense()) return;
+      if (blockedByLicense()) throw new ReadOnlyError();
       await api.deletePosition(id);
       set((s) => ({ positions: s.positions.filter((p) => p.id !== id) }));
     },

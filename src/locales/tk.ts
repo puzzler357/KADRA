@@ -313,6 +313,8 @@ export const tk = {
       deleteDepConfirmPositions: "«{{name}}» bölümi wezipeleri bilen ({{count}}) bilelikde pozulsynmy?",
       deleteDepConfirm: "«{{name}}» bölümi pozulsynmy?",
       depDeleted: "Bölüm pozuldy",
+      deleteDepBlockedChildren: "«{{name}}» bölümini pozup bolmaýar: onuň içinde başga bölümler bar — {{list}}. Ilki olary pozuň ýa-da «Üýtget» düwmesi bilen başga bölüme geçiriň.",
+      deleteDepBlockedEmployees: "«{{name}}» bölümini pozup bolmaýar: onda işgärler bar ({{count}}). Ilki olary başga bölüme geçiriň.",
       depRenamed: "Bölümiň ady üýtgedildi, täzelenen işgär kartoçkalary: {{count}}",
       depSaved: "Bölüm saklandy",
       overHint: "+{{count}} ştatdan artyk",
