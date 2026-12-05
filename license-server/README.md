@@ -73,6 +73,10 @@ KDR_DEV_SIGNING=1 INSECURE_COOKIE=1 npm start
 `npm run admin`, в этой панели не найдётся — для неё команда называется
 `npm run admin:dev`.
 
+Свои значения, которым не место в git, кладите в `license-server/.env.local`:
+`npm run dev` и `npm run admin:dev` читают его после `.env.dev`, и он перекрывает
+одноимённые переменные. Файл необязателен и в git не попадает.
+
 `KDR_DEV_SIGNING=1` и `SALDO_DEV_SIGNING=1` подписывают отладочными ключами
 (у `npm run dev` включены оба). Для настоящих лицензий нужны свои ключи:
 `node tools/kdr-license keygen --kid kdr-2026-1` в KADRA и

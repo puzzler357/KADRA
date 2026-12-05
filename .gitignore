@@ -11,6 +11,7 @@ coverage/
 
 # Артефакты тестов
 tests/.tmp/
+.vitest/
 playwright-report/
 test-results/
 
