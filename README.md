@@ -192,11 +192,11 @@ E2E поднимают отдельный сервер на изолирован
 
 ```bash
 cd src-tauri
-cargo test --lib                    # 75 тестов: приёмочные проверки LICENSING.md с подменой времени и железа
+cargo test --lib                    # 79 тестов: приёмочные проверки LICENSING.md с подменой времени и железа, охрана записи, автокопии
 cargo test --lib -- --ignored e2e   # сквозные: против утилиты kdr-license и настоящего сервера (нужен Node 22.18+)
 ```
 
-Сервер лицензий (KADRA и SALDO) — `npm test` в `license-server` (87 тестов).
+Сервер лицензий (KADRA и SALDO) — `npm test` в `license-server` (89 тестов).
 
 ## Документация
 
@@ -204,8 +204,10 @@ cargo test --lib -- --ignored e2e   # сквозные: против утили�
 |---|---|
 | [TZ.md](TZ.md) | Техническое задание |
 | [TZ_AUDIT.md](TZ_AUDIT.md) | Сверка реализации с ТЗ |
-| [AUDIT_REPORT.md](AUDIT_REPORT.md) | Отчёт по аудиту кода |
-| [TEST_SCENARIO.md](TEST_SCENARIO.md) | Ручные тестовые сценарии |
+| [AUDIT_REPORT.md](AUDIT_REPORT.md) | Аудит интерфейса, дизайн-системы и локализации; состав автотестов |
+| [KADRA_user_manual.md](KADRA_user_manual.md) | Руководство пользователя (версия 0.3.1) |
+| [TEST_SCENARIO.md](TEST_SCENARIO.md) | Ручной сценарий тестирования на данных одной организации, протокол прохождения |
+| [KADRA_DATE_TEST_REPORT_2026-10-21.md](KADRA_DATE_TEST_REPORT_2026-10-21.md) | Протокол проверки дат: переход через год |
 | [BUILD_PROMPT.md](BUILD_PROMPT.md), [BUILD_PROMPT.v2.md](BUILD_PROMPT.v2.md) | Постановка для генерации приложения |
 | [LICENSING.md](LICENSING.md) | ТЗ на лицензирование: тарифы, форматы, протокол, состояния, реализация, приёмочные тесты |
 | [license-server/README.md](license-server/README.md) | Сервер лицензий: установка, настройка, webhook оплаты |
